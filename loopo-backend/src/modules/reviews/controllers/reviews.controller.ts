@@ -1,4 +1,5 @@
-import { Controller, Post, Get, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Body, Param, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ReviewsService } from '../services/reviews.service';
 import { CreateReviewDto } from '../dto/create-review.dto';
 import { UpdateReviewDto } from '../dto/update-review.dto';
@@ -42,6 +43,21 @@ export class ReviewsController {
   @Post('reviews/photos/upload-url')
   async getPhotoUploadUrl(@CurrentUser() user: any, @Body() dto: ReviewPhotoUploadUrlDto) {
     return this.reviewsService.generatePhotoUploadUrl(user.id, dto.fileName, dto.fileType);
+  }
+
+  /** Upload a review photo through the API (multipart field `file`). The
+   * presigned flow above PUTs from the browser straight to S3, which fails
+   * when the bucket has no CORS rule for the site. */
+  @Permissions('reviews.create')
+  @ApiOperation({ summary: 'Upload a review photo via the API' })
+  @Post('reviews/photos/upload')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async uploadPhoto(@CurrentUser() user: any, @UploadedFile() file: any) {
+    if (!file) throw new BadRequestException('No file was uploaded');
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
+      throw new BadRequestException('Only JPEG, PNG, and WEBP images are supported.');
+    }
+    return this.reviewsService.uploadPhoto(user.id, file);
   }
 
   // --- Pending ratings (buyer-facing) ---

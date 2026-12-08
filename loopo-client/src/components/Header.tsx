@@ -32,6 +32,7 @@ import { setLocationData, showToast, setAuthModalOpen } from '@/redux/slices/uiS
 import { logout, isAdminRole } from '@/redux/slices/authSlice';
 import { useDebounce } from '@/hooks/useDebounce';
 import { ROUTES } from '@/routes/routes';
+import { detectCurrentLocation, toLocationData, formatAccuracy } from '@/utils/detectLocation';
 
 export default function Header() {
   const router = useRouter();
@@ -226,55 +227,24 @@ export default function Header() {
                   type="button"
                   onClick={() => {
                     setShowLocationDropdown(false);
-                    if ('geolocation' in navigator) {
-                      navigator.geolocation.getCurrentPosition(
-                        async (pos) => {
-                          try {
-                            // Real reverse-geocoding of the actual GPS fix via
-                            // BigDataCloud's free, keyless endpoint. ipapi.co
-                            // (used here previously) is an IP-lookup service
-                            // with no way to accept coordinates - passing
-                            // lat/lng into its URL just silently fell through
-                            // to an IP-based guess, ignoring the real GPS fix
-                            // entirely.
-                            const geo = await fetch(
-                              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pos.coords.latitude}&longitude=${pos.coords.longitude}&localityLanguage=en`
-                            ).then(r => r.json());
-                            const city = geo?.city || geo?.locality || 'Bangalore';
-                            const state = geo?.principalSubdivision || 'Karnataka';
-                            const country = geo?.countryName || 'India';
-                            dispatch(setLocationData({
-                              displayName: `${city}, ${state}`,
-                              city, state, country,
-                              latitude: pos.coords.latitude,
-                              longitude: pos.coords.longitude,
-                              radiusKm: currentRadiusKm,
-                            }));
-                            dispatch(showToast(`📍 Location detected: ${city}, ${state}`));
-                          } catch {
-                            dispatch(showToast('Could not detect location. Please select manually.'));
-                          }
-                        },
-                        () => {
-                          // GPS denied — try IP fallback
-                          fetch('https://ipapi.co/json/').then(r => r.json()).then(ipRes => {
-                            const city = ipRes?.city || 'Bangalore';
-                            const state = ipRes?.region || 'Karnataka';
-                            dispatch(setLocationData({
-                              displayName: `${city}, ${state}`,
-                              city, state, country: ipRes?.country_name || 'India',
-                              radiusKm: currentRadiusKm,
-                            }));
-                            dispatch(showToast(`📍 Location detected via IP: ${city}, ${state}`));
-                          }).catch(() => {
-                            dispatch(showToast('Could not detect location. Please select manually.'));
-                          });
-                        },
-                        { timeout: 5000 }
-                      );
-                    } else {
-                      dispatch(showToast('Geolocation not supported. Please select manually.'));
-                    }
+                    // Shared detector: GPS first, approximate IP location
+                    // second, explicit failure otherwise. The inline version
+                    // here dropped the coordinates on the IP path (so "Near
+                    // me" turned off) and discarded a real GPS fix whenever
+                    // the city-name lookup failed.
+                    dispatch(showToast('Detecting your location…'));
+                    detectCurrentLocation().then((loc) => {
+                      if (loc.source === 'none') {
+                        dispatch(showToast(`${loc.error || 'Could not detect your location.'} Please select manually.`));
+                        return;
+                      }
+                      dispatch(setLocationData(toLocationData(loc, currentRadiusKm || 15)));
+                      dispatch(showToast(
+                        loc.source === 'gps'
+                          ? `📍 ${(loc.accuracyM ?? 0) > 5000 ? 'Approximate device location' : 'GPS location'}: ${loc.displayName} (${formatAccuracy(loc.accuracyM)})`
+                          : `Approximate location: ${loc.displayName}. ${loc.error || ''}`,
+                      ));
+                    });
                   }}
                   className="w-full text-left px-3 py-2.5 text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 mb-1"
                 >

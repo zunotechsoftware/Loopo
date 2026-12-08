@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import FilterListIcon from '@mui/icons-material/FilterList';
+import { getRecipientUser } from '@/utils/chat';
 
 interface ConversationsSidebarProps {
   conversations: any[];
@@ -38,14 +39,6 @@ export default function ConversationsSidebar({
 
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
     setTabIndex(newValue);
-  };
-
-  const getRecipientUser = (conv: any) => {
-    if (conv.isUserOnly) {
-      return conv.participants[0].user;
-    }
-    const recipient = conv.participants?.length > 1 ? conv.participants[1].user : conv.participants?.[0]?.user;
-    return recipient || {};
   };
 
   // When 'Users' tab is selected, we map users to mock conversations

@@ -117,7 +117,7 @@ export const fetchConversationsThunk = createAsyncThunk(
  * `messages` above for why this is a separate call from fetchConversationsThunk. */
 export const fetchMessagesThunk = createAsyncThunk(
   'chat/fetchMessages',
-  async (conversationId: string, { getState }) => {
+  async (conversationId: string, { getState, rejectWithValue }) => {
     const res = await chatApi.getMessages(conversationId);
     const currentUserId = (getState() as any).auth?.user?.id;
     if (res.success) {
@@ -127,7 +127,8 @@ export const fetchMessagesThunk = createAsyncThunk(
       const messages = raw.map((m) => normaliseMessage(m, currentUserId)).reverse();
       return { conversationId, messages };
     }
-    return { conversationId, messages: [] as ChatMessage[] };
+    // A failed load must not wipe whatever is already on screen.
+    return rejectWithValue(res.error || 'Failed to load messages');
   }
 );
 
@@ -200,6 +201,17 @@ export const chatSlice = createSlice({
       if (!conv) return;
       const normalised = normaliseMessage(message, currentUserId);
       if (conv.messages.some((m) => m.id === normalised.id)) return;
+      // Our own message often echoes over the socket before the REST
+      // response arrives - swap it in for the optimistic bubble, otherwise
+      // the same message shows twice.
+      const optimisticIdx =
+        normalised.sender === 'user'
+          ? conv.messages.findIndex((m) => m.pending && m.text === normalised.text)
+          : -1;
+      if (optimisticIdx >= 0) {
+        conv.messages[optimisticIdx] = normalised;
+        return;
+      }
       conv.messages.push(normalised);
       conv.lastMessage = normalised.text;
       conv.lastTime = 'Just now';
@@ -274,7 +286,9 @@ export const chatSlice = createSlice({
         const { conversationId, messages } = action.payload;
         const conv = state.conversations.find((c) => c.id === conversationId);
         if (conv) {
-          conv.messages = messages;
+          // Keep sends that are still in flight (or failed) on screen.
+          const unsent = conv.messages.filter((m) => m.pending || m.failed);
+          conv.messages = [...messages, ...unsent];
           conv.messagesLoaded = true;
         }
       })

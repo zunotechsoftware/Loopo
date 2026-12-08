@@ -44,6 +44,12 @@ export default function RegisterPage() {
       return;
     }
 
+    const phoneNumber = phone.trim();
+    if (phoneNumber && !/^\+?\d[\d\s-]{6,17}$/.test(phoneNumber)) {
+      dispatch(showToast('Enter a valid mobile number, or leave it empty.'));
+      return;
+    }
+
     if (!isValidPassword(password)) {
       dispatch(showToast('Password must be 8+ characters with an uppercase letter, lowercase letter, number, and special character (@$!%*?&#_).'));
       return;
@@ -55,16 +61,16 @@ export default function RegisterPage() {
     }
 
     const res = await dispatch(
-      registerUserThunk({ firstName, lastName, email, phone, password })
+      registerUserThunk({ firstName, lastName, email, phone: phoneNumber || undefined, password })
     );
 
     if (registerUserThunk.fulfilled.match(res)) {
       dispatch(showToast('Account created successfully!'));
-      if (phone) {
+      if (phoneNumber) {
         // Verify the phone number right away via a real OTP - it's already
         // attached to the account just created, so a successful verify
         // also marks it verified and activates the account.
-        router.push(`${ROUTES.VERIFY_OTP}?phone=${encodeURIComponent(phone)}&redirect=${encodeURIComponent(ROUTES.ONBOARDING)}`);
+        router.push(`${ROUTES.VERIFY_OTP}?phone=${encodeURIComponent(phoneNumber)}&redirect=${encodeURIComponent(ROUTES.ONBOARDING)}`);
       } else {
         router.push(ROUTES.ONBOARDING);
       }
@@ -96,6 +102,8 @@ export default function RegisterPage() {
                 <input
                   type="text"
                   required
+                  name="firstName"
+                  autoComplete="given-name"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   placeholder="John"
@@ -107,6 +115,8 @@ export default function RegisterPage() {
                 <label className="text-xs font-bold text-slate-700">Last Name</label>
                 <input
                   type="text"
+                  name="lastName"
+                  autoComplete="family-name"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   placeholder="Doe"
@@ -122,6 +132,8 @@ export default function RegisterPage() {
                 <input
                   type="email"
                   required
+                  name="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="john@example.com"
@@ -136,6 +148,8 @@ export default function RegisterPage() {
                 <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                 <input
                   type="tel"
+                  name="phone"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98765 43210"
@@ -151,6 +165,8 @@ export default function RegisterPage() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  name="password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
@@ -178,6 +194,8 @@ export default function RegisterPage() {
                 <input
                   type={showConfirmPassword ? 'text' : 'password'}
                   required
+                  name="confirmPassword"
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter your password"

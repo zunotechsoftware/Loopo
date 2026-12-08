@@ -302,6 +302,24 @@ export class AuthService {
     };
   }
 
+  // --- Change Password (logged in) ---
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.usersService.findById(userId);
+    if (!user.password) {
+      throw new BadRequestException('This account has no password yet. Use "Forgot password" to set one.');
+    }
+    // 400, not 401: the apps treat a 401 as an expired session.
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+
+    await this.usersService.update(userId, { password: await bcrypt.hash(newPassword, 12) });
+    await this.authRepository.revokeAllUserRefreshTokens(userId);
+    await this.authRepository.deleteAllUserSessions(userId);
+
+    return { success: true, message: 'Password changed successfully.' };
+  }
+
   // --- Email Verification Verification ---
   async sendEmailVerification(userId: string) {
     const user = await this.usersService.findById(userId);

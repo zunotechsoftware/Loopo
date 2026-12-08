@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { ReviewsRepository } from '../repositories/reviews.repository';
 import { CreateReviewDto } from '../dto/create-review.dto';
@@ -314,6 +315,13 @@ export class ReviewsService {
   // infrastructure, same pattern as KYC/listing images) ---
   async generatePhotoUploadUrl(userId: string, fileName: string, fileType: string) {
     return this.s3Service.generatePresignedUploadUrl(userId, fileName, 'review_photos', fileType);
+  }
+
+  async uploadPhoto(userId: string, file: { buffer: Buffer; mimetype: string }) {
+    const ext = file.mimetype.split('/')[1] === 'jpeg' ? 'jpg' : file.mimetype.split('/')[1];
+    const fileKey = `review_photos/${userId}/${randomUUID()}.${ext}`;
+    const fileUrl = await this.s3Service.uploadBuffer(file.buffer, fileKey, file.mimetype);
+    return { fileUrl, fileKey };
   }
 
   // --- Admin ---

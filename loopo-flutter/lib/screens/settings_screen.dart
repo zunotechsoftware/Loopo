@@ -1,4 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../config/api_config.dart';
+import '../services/api_client.dart';
+import '../services/auth_session.dart';
 import '../theme/app_colors.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -9,10 +13,57 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  // These switches used to only change local state and reset every time the
+  // screen opened. They now load from and save to the real
+  // /notification-settings API.
   bool _pushNotifications = true;
   bool _emailAlerts = true;
   bool _chatSounds = true;
-  bool _darkMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    if (!AuthSession.isLoggedIn) return;
+    try {
+      final res = await ApiClient.get(Uri.parse(ApiConfig.notificationSettingsUrl))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return;
+      final data = (jsonDecode(res.body) as Map<String, dynamic>)['data'];
+      if (data is! Map || !mounted) return;
+      setState(() {
+        _pushNotifications = data['pushNotifications'] != false;
+        _emailAlerts = data['emailNotifications'] != false;
+        _chatSounds = data['chatNotifications'] != false;
+      });
+    } catch (_) {/* keep defaults */}
+  }
+
+  Future<void> _saveSetting(String field, bool value, VoidCallback revert) async {
+    if (!AuthSession.isLoggedIn) {
+      revert();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in to change notification settings')),
+      );
+      return;
+    }
+    try {
+      final res = await ApiClient.put(
+        Uri.parse(ApiConfig.notificationSettingsUrl),
+        body: jsonEncode({field: value}),
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200 && res.statusCode != 201) throw Exception();
+    } catch (_) {
+      if (!mounted) return;
+      setState(revert);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the setting. Please try again.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,25 +86,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Push Notifications',
             subtitle: 'Alerts for new messages, offers & listing status',
             value: _pushNotifications,
-            onChanged: (val) => setState(() => _pushNotifications = val),
+            onChanged: (val) {
+              setState(() => _pushNotifications = val);
+              _saveSetting('pushNotifications', val, () => _pushNotifications = !val);
+            },
           ),
           _buildSwitchTile(
             title: 'Email Digest & Updates',
             subtitle: 'Receive saved search digests & deals via email',
             value: _emailAlerts,
-            onChanged: (val) => setState(() => _emailAlerts = val),
+            onChanged: (val) {
+              setState(() => _emailAlerts = val);
+              _saveSetting('emailNotifications', val, () => _emailAlerts = !val);
+            },
           ),
           _buildSwitchTile(
             title: 'In-App Chat Sounds',
             subtitle: 'Play sound when receiving incoming chat messages',
             value: _chatSounds,
-            onChanged: (val) => setState(() => _chatSounds = val),
+            onChanged: (val) {
+              setState(() => _chatSounds = val);
+              _saveSetting('chatNotifications', val, () => _chatSounds = !val);
+            },
           ),
+          // Dark mode isn't available in the mobile app yet: its screens use
+          // fixed light colours throughout. The switch used to toggle a
+          // local flag that changed nothing; it is now clearly disabled.
           _buildSwitchTile(
             title: 'Dark Theme Mode',
-            subtitle: 'Enable dark background interface',
-            value: _darkMode,
-            onChanged: (val) => setState(() => _darkMode = val),
+            subtitle: 'Coming soon to the mobile app',
+            value: false,
+            onChanged: null,
           ),
 
           const SizedBox(height: 20),
@@ -93,7 +156,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),

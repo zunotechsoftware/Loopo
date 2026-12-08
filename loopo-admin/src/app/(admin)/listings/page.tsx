@@ -123,6 +123,7 @@ function ListingsPageInner() {
   // above wouldn't otherwise pick up the change.
   useEffect(() => {
     setStatusFilter(searchParams.get('status') || '');
+    if (searchParams.get('search')) setSearchTerm(searchParams.get('search') || '');
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);

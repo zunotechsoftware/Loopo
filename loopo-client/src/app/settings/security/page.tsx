@@ -4,23 +4,56 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import MainLayout from '@/components/layout/MainLayout';
 import ProtectedRoute from '@/routes/ProtectedRoute';
-import { Lock, ShieldCheck, Smartphone, Laptop, LogOut, ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { ROUTES } from '@/routes/routes';
-import { useAppDispatch } from '@/redux/hooks';
+import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { showToast } from '@/redux/slices/uiSlice';
+import { authApi } from '@/services/authApi';
+
+const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#_])[A-Za-z\d@$!%*?&#_]{8,}$/;
 
 export default function SecuritySettingsPage() {
   const dispatch = useAppDispatch();
+  const email = useAppSelector((state) => state.auth.user?.email);
 
-  const [activeSessions, setActiveSessions] = useState([
-    { id: 's-1', device: 'Chrome on Windows 11', ip: '106.51.72.19', location: 'Bangalore, India', current: true, time: 'Active now' },
-    { id: 's-2', device: 'Loopo App on iPhone 15', ip: '49.37.18.204', location: 'Bangalore, India', current: false, time: '2 hours ago' },
-  ]);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const handleLogoutOtherDevices = () => {
-    setActiveSessions((prev) => prev.filter((s) => s.current));
-    dispatch(showToast('Logged out from all other active sessions!'));
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!PASSWORD_RULE.test(newPassword)) {
+      setError('New password needs 8+ characters with uppercase, lowercase, number and symbol (@$!%*?&#_).');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    setSaving(true);
+    const res = await authApi.changePassword(currentPassword, newPassword);
+    if (!res.success) {
+      setError(res.error || 'Could not change password');
+      setSaving(false);
+      return;
+    }
+    // The change signs out every session, so get fresh tokens for this one.
+    if (email) await authApi.login({ email, password: newPassword });
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setSaving(false);
+    dispatch(showToast('Password changed successfully'));
   };
+
+  const fields = [
+    { label: 'Current Password', value: currentPassword, set: setCurrentPassword, autoComplete: 'current-password' },
+    { label: 'New Password', value: newPassword, set: setNewPassword, autoComplete: 'new-password' },
+    { label: 'Confirm New Password', value: confirmPassword, set: setConfirmPassword, autoComplete: 'new-password' },
+  ];
 
   return (
     <ProtectedRoute>
@@ -35,54 +68,39 @@ export default function SecuritySettingsPage() {
               <span>Back to Settings</span>
             </Link>
 
-            <h1 className="text-xl font-black text-slate-900">Security & Sessions</h1>
-            <p className="text-xs text-slate-500 font-medium">Manage active logins, password, and session security</p>
+            <h1 className="text-xl font-black text-slate-900">Password & Security</h1>
+            <p className="text-xs text-slate-500 font-medium">Changing your password signs you out on other devices.</p>
           </div>
 
-          {/* Active Sessions */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">Active Login Sessions</h2>
-              {activeSessions.length > 1 && (
-                <button
-                  onClick={handleLogoutOtherDevices}
-                  className="text-xs font-bold text-red-600 hover:underline flex items-center gap-1"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Logout All Others
-                </button>
-              )}
-            </div>
+          <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-600 text-xs font-semibold p-3 rounded-2xl">
+                {error}
+              </div>
+            )}
 
-            <div className="space-y-3">
-              {activeSessions.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-100 text-xs"
-                >
-                  <div className="flex items-center gap-3">
-                    {session.device.includes('iPhone') ? (
-                      <Smartphone className="w-5 h-5 text-emerald-600" />
-                    ) : (
-                      <Laptop className="w-5 h-5 text-emerald-600" />
-                    )}
-                    <div>
-                      <div className="font-bold text-slate-900 flex items-center gap-2">
-                        <span>{session.device}</span>
-                        {session.current && (
-                          <span className="bg-emerald-100 text-emerald-800 text-[9px] font-black px-2 py-0.5 rounded-full">
-                            Current Device
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-medium">
-                        {session.location} • {session.ip} • {session.time}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+            {fields.map((field) => (
+              <label key={field.label} className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">{field.label}</span>
+                <input
+                  type="password"
+                  required
+                  autoComplete={field.autoComplete}
+                  value={field.value}
+                  onChange={(e) => field.set(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-emerald-500"
+                />
+              </label>
+            ))}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Change Password'}
+            </button>
+          </form>
         </div>
       </MainLayout>
     </ProtectedRoute>

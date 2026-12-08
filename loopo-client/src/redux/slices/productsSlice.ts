@@ -71,6 +71,12 @@ function normaliseProduct(p: any): Product {
       ? p.images.map((img: any) => (typeof img === 'string' ? img : img?.originalUrl || img?.thumbnailUrl || img?.url || img?.path || ''))
       : [];
 
+  const imageRecords: { id: string; url: string }[] = Array.isArray(p.images)
+    ? p.images
+        .filter((img: any) => img && typeof img === 'object' && img.id)
+        .map((img: any) => ({ id: img.id, url: img.originalUrl || img.thumbnailUrl || img.url || '' }))
+    : [];
+
   const seller = p.seller || p.user || {};
 
   return {
@@ -88,6 +94,7 @@ function normaliseProduct(p: any): Product {
     category: p.category?.name || p.category || 'General',
     condition: p.condition || 'Used',
     images,
+    imageRecords,
     seller: {
       id: seller.id || seller._id || 's-1',
       name: seller.firstName
@@ -310,9 +317,6 @@ export const productsSlice = createSlice({
         state.searchLoading = false;
         state.searchError = action.error.message || 'Search failed';
       })
-      .addCase(createProductThunk.fulfilled, (state, action) => {
-        state.items.unshift(action.payload);
-      })
       .addCase(fetchFavoritesThunk.fulfilled, (state, action) => {
         state.favorites = action.payload.ids;
         const fetchedMap = new Map<string, Product>();
@@ -343,7 +347,12 @@ export const productsSlice = createSlice({
       .addCase(updateProductThunk.fulfilled, (state, action) => {
         const idx = state.items.findIndex((p) => p.id === action.payload.id);
         if (idx >= 0) {
-          state.items[idx] = action.payload;
+          // An update response without an images include would otherwise
+          // wipe the listing's photos from the store.
+          const prev = state.items[idx];
+          state.items[idx] = action.payload.images.length === 0 && prev.images.length > 0
+            ? { ...action.payload, images: prev.images, imageRecords: prev.imageRecords }
+            : action.payload;
         } else {
           state.items.push(action.payload);
         }

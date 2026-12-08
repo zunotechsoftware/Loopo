@@ -96,7 +96,7 @@ export default function SettingsView() {
           </div>
 
           <div
-            onClick={() => dispatch(showToast('Security & Password settings opened'))}
+            onClick={() => router.push(ROUTES.SETTINGS_SECURITY)}
             className="flex items-center justify-between p-3.5 rounded-2xl hover:bg-slate-50 border border-slate-100/60 cursor-pointer transition-colors"
           >
             <div className="flex items-center gap-3">
@@ -105,7 +105,7 @@ export default function SettingsView() {
               </div>
               <div>
                 <div className="font-extrabold text-xs text-slate-900">Password & Security</div>
-                <div className="text-[10px] font-medium text-slate-400">Change password & 2FA authentication</div>
+                <div className="text-[10px] font-medium text-slate-400">Change your password</div>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-slate-300" />

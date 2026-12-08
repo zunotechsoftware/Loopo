@@ -20,6 +20,8 @@ export interface Product {
   category: string;
   condition: string;
   images: string[];
+  /** Real image records (id + url), so the edit flow can delete a photo. */
+  imageRecords?: { id: string; url: string }[];
   seller: ProductSeller;
   description: string;
   specs: Record<string, string>;

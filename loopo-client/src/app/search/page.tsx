@@ -8,6 +8,11 @@ import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { searchProductsThunk, setNearbyOnly } from '@/redux/slices/productsSlice';
 import { Search, SlidersHorizontal, MapPin, ArrowUpDown, Filter, X, Check, Loader2, Navigation } from 'lucide-react';
 import { useCategories } from '@/hooks/useCategories';
+import { useHasMounted } from '@/hooks/useHasMounted';
+import { setLocationData, showToast } from '@/redux/slices/uiSlice';
+import { detectCurrentLocation, toLocationData } from '@/utils/detectLocation';
+import { savedSearchesApi } from '@/services/savedSearchesApi';
+import { Bookmark } from 'lucide-react';
 
 /** Maps the drawer's display labels to the backend's real ProductCondition
  * enum (NEW/LIKE_NEW/GOOD/FAIR/POOR) - sending the label string itself
@@ -40,6 +45,7 @@ function SearchContent() {
   const isLoading = useAppSelector((state) => state.products.searchLoading);
   const nearbyOnly = useAppSelector((state) => state.products.filters.nearbyOnly);
   const locationData = useAppSelector((state) => state.ui.locationData);
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const { categories } = useCategories();
 
   const [searchQuery, setSearchQueryState] = useState(q);
@@ -49,6 +55,18 @@ function SearchContent() {
   const [condition, setCondition] = useState(conditionParam);
   const [sortOption, setSortOption] = useState(sortParam);
   const [showMobileFilterDrawer, setShowMobileFilterDrawer] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+
+  // Keep the form controls in sync when the URL changes while this page is
+  // already open (e.g. applying the sidebar filters from /search itself).
+  useEffect(() => {
+    setSearchQueryState(q);
+    setSelectedCategory(categoryParam);
+    setMinPrice(minPriceParam);
+    setMaxPrice(maxPriceParam);
+    setCondition(conditionParam);
+    setSortOption(sortParam);
+  }, [q, categoryParam, minPriceParam, maxPriceParam, conditionParam, sortParam]);
 
   // The URL keeps a human-readable category *name* (?category=Mobiles) for
   // shareable/bookmarkable links, resolved to the real categoryId the
@@ -58,6 +76,11 @@ function SearchContent() {
   )?.id;
 
   const hasCoords = locationData.latitude !== undefined && locationData.longitude !== undefined;
+  // Location comes from localStorage, so only render it after hydration
+  // (this component hydrates late, inside a Suspense boundary).
+  const hasMounted = useHasMounted();
+  const showNearby = hasMounted && nearbyOnly && hasCoords;
+  const showCoords = hasMounted && hasCoords;
 
   // Real GET /search: price range, condition, and sort are now applied
   // server-side (previously fetched an unfiltered/unsorted page from
@@ -111,18 +134,57 @@ function SearchContent() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => dispatch(setNearbyOnly(!nearbyOnly))}
-              disabled={!hasCoords}
-              title={hasCoords ? undefined : 'Set your location first (top-right, or /location) to search nearby'}
+              onClick={async () => {
+                if (nearbyOnly) {
+                  dispatch(setNearbyOnly(false));
+                  return;
+                }
+                // "Near me" used to be permanently disabled until a location
+                // had been set elsewhere. Detect it on demand instead.
+                if (!hasCoords) {
+                  setDetecting(true);
+                  const loc = await detectCurrentLocation();
+                  setDetecting(false);
+                  if (loc.source === 'none' || loc.latitude === undefined || loc.longitude === undefined) {
+                    dispatch(showToast(`${loc.error || 'Could not detect your location.'} You can set it on the Location page.`));
+                    return;
+                  }
+                  dispatch(setLocationData(toLocationData(loc, locationData.radiusKm || 15)));
+                  if (loc.source === 'ip') dispatch(showToast(`Using approximate location (${loc.city}). ${loc.error || ''}`));
+                }
+                dispatch(setNearbyOnly(true));
+              }}
+              disabled={detecting}
               className={`flex items-center gap-2 font-bold text-xs px-4 py-2.5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
-                nearbyOnly && hasCoords
+                showNearby
                   ? 'bg-emerald-600 text-white'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
             >
               <Navigation className="w-4 h-4" />
-              <span>Near me{hasCoords ? ` (${locationData.radiusKm || 15} km)` : ''}</span>
+              <span>{detecting ? 'Detecting…' : `Near me${showCoords ? ` (${locationData.radiusKm || 15} km)` : ''}`}</span>
             </button>
+            {q && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!isAuthenticated) {
+                    dispatch(showToast('Please log in to save searches'));
+                    return;
+                  }
+                  const res = await savedSearchesApi.create({
+                    query: q,
+                    categoryId: categoryId || undefined,
+                    city: locationParam || undefined,
+                  });
+                  dispatch(showToast(res.success ? 'Search saved - we will alert you about new matches' : res.error || 'Could not save search'));
+                }}
+                className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-4 py-2.5 rounded-xl transition-all"
+              >
+                <Bookmark className="w-4 h-4 text-emerald-600" />
+                <span>Save search</span>
+              </button>
+            )}
             <button
               onClick={() => setShowMobileFilterDrawer(true)}
               className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-4 py-2.5 rounded-xl transition-all"
@@ -156,7 +218,7 @@ function SearchContent() {
               Condition: {conditionParam}
             </span>
           )}
-          {nearbyOnly && hasCoords && (
+          {showNearby && (
             <span className="text-xs font-bold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full flex items-center gap-1">
               <MapPin className="w-3 h-3" /> Within {locationData.radiusKm || 15} km of {locationData.city || locationData.displayName}
               <X className="w-3 h-3 cursor-pointer" onClick={() => dispatch(setNearbyOnly(false))} />

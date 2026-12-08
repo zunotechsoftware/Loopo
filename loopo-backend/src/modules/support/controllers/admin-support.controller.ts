@@ -20,8 +20,15 @@ import {
   AssignAgentDto,
   EscalateTicketDto
 } from '../dto/support.dto';
+import { JwtAuthGuard } from '../../../shared/common/guards/jwt-auth.guard';
+import { AdminPortalGuard } from '../../../shared/common/guards/admin-portal.guard';
 
 @ApiTags('Admin Support Tickets')
+@ApiBearerAuth()
+// Previously had no guard at all: anyone could read and answer every
+// ticket, and req.user was always undefined so replies were attributed to
+// "Admin User".
+@UseGuards(JwtAuthGuard, AdminPortalGuard)
 @Controller('admin/support/tickets')
 export class AdminSupportController {
   constructor(private readonly supportService: SupportService) {}

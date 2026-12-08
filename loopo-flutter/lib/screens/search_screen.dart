@@ -1,13 +1,34 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
+import '../services/category_service.dart';
+import '../services/location_service.dart';
+import '../services/saved_search_service.dart';
+import '../services/auth_session.dart';
 import '../theme/app_colors.dart';
 import 'product_detail_screen.dart';
 
+/// Real marketplace search (GET /search).
+///
+/// This screen used to filter a hardcoded list of six fake listings with a
+/// hardcoded category list, so price range, category ("Vehicles" vs "Cars")
+/// and "Near me" never touched real data. Every filter is now applied
+/// server-side, and "Near me" runs a real geo-radius search around the
+/// user's current location.
 class SearchScreen extends StatefulWidget {
   final String initialQuery;
+  final String? initialCategoryId;
+  final bool openFilters;
+  final bool nearbyOnly;
 
   const SearchScreen({
     super.key,
     this.initialQuery = '',
+    this.initialCategoryId,
+    this.openFilters = false,
+    this.nearbyOnly = false,
   });
 
   @override
@@ -15,438 +36,548 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  late TextEditingController _searchController;
-  RangeValues _priceRange = const RangeValues(0, 150000);
-  String _selectedCategory = 'All';
-  String _selectedRadius = '25 km';
+  static const double _maxPrice = 2000000;
+  static const _conditions = {
+    '': 'Any condition',
+    'NEW': 'New',
+    'LIKE_NEW': 'Like new',
+    'GOOD': 'Good',
+    'FAIR': 'Fair',
+    'POOR': 'Poor',
+  };
+  static const _sorts = {
+    'newest': 'Newest first',
+    'price_asc': 'Price: low to high',
+    'price_desc': 'Price: high to low',
+    'distance': 'Nearest first',
+  };
 
-  final List<String> _recentSearches = [
-    'iPhone 14',
-    'Royal Enfield 350',
-    'PlayStation 5',
-    'Office Chair',
-    'MacBook Pro',
-  ];
+  final _categoryService = CategoryService();
+  final _location = LocationService();
+  late final TextEditingController _searchController;
+  Timer? _debounce;
 
-  final List<String> _categories = [
-    'All',
-    'Mobiles',
-    'Vehicles',
-    'Electronics',
-    'Furniture',
-    'Fashion',
-    'Books',
-  ];
+  List<Map<String, dynamic>> _categories = [];
+  String? _categoryId;
+  RangeValues _priceRange = const RangeValues(0, _maxPrice);
+  String _condition = '';
+  String _sort = 'newest';
+  bool _nearby = false;
+  double _radiusKm = 15;
+  bool _detecting = false;
 
-  final List<Map<String, dynamic>> _allListings = [
-    {
-      'id': 's1',
-      'title': 'iPhone 14 Pro Max - 256GB Deep Purple',
-      'price': '₹78,500',
-      'rawPrice': 78500,
-      'location': 'Koramangala, Bangalore',
-      'category': 'Mobiles',
-      'rating': '4.9',
-      'accent': const Color(0xFF5C6BC0),
-    },
-    {
-      'id': 's2',
-      'title': 'Sony Bravia 55" 4K OLED Smart TV',
-      'price': '₹52,000',
-      'rawPrice': 52000,
-      'location': 'Indiranagar, Bangalore',
-      'category': 'Electronics',
-      'rating': '4.7',
-      'accent': const Color(0xFFFFA726),
-    },
-    {
-      'id': 's3',
-      'title': 'Royal Enfield Classic 350 (2022 Model)',
-      'price': '₹1,45,000',
-      'rawPrice': 145000,
-      'location': 'HSR Layout, Bangalore',
-      'category': 'Vehicles',
-      'rating': '4.8',
-      'accent': const Color(0xFF26A69A),
-    },
-    {
-      'id': 's4',
-      'title': 'MacBook Pro 14" M2 Pro (16GB/512GB)',
-      'price': '₹1,35,000',
-      'rawPrice': 135000,
-      'location': 'MG Road, Bangalore',
-      'category': 'Electronics',
-      'rating': '5.0',
-      'accent': const Color(0xFF29B6F6),
-    },
-    {
-      'id': 's5',
-      'title': 'Ergonomic Executive Office Chair',
-      'price': '₹6,500',
-      'rawPrice': 6500,
-      'location': 'Whitefield, Bangalore',
-      'category': 'Furniture',
-      'rating': '4.6',
-      'accent': const Color(0xFF66BB6A),
-    },
-    {
-      'id': 's6',
-      'title': 'Mahindra Thar LX 4x4 Hardtop (2023)',
-      'price': '₹14,20,000',
-      'rawPrice': 1420000,
-      'location': 'Marathahalli, Bangalore',
-      'category': 'Vehicles',
-      'rating': '4.9',
-      'accent': const Color(0xFFEF5350),
-    },
-  ];
+  List<Map<String, dynamic>> _results = [];
+  int _total = 0;
+  bool _loading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController(text: widget.initialQuery);
+    _categoryId = widget.initialCategoryId;
+    _nearby = widget.nearbyOnly;
+    _loadCategories();
+    _search();
+    if (widget.openFilters) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openFilters());
+    }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get _filteredResults {
-    final query = _searchController.text.trim().toLowerCase();
-
-    return _allListings.where((item) {
-      final matchesQuery = query.isEmpty ||
-          item['title'].toString().toLowerCase().contains(query) ||
-          item['category'].toString().toLowerCase().contains(query);
-
-      final matchesCategory = _selectedCategory == 'All' ||
-          item['category'].toString().toLowerCase() == _selectedCategory.toLowerCase();
-
-      final price = item['rawPrice'] as num;
-      final matchesPrice = price >= _priceRange.start && price <= _priceRange.end;
-
-      return matchesQuery && matchesCategory && matchesPrice;
-    }).toList();
+  Future<void> _loadCategories() async {
+    final list = await _categoryService.getRootCategories();
+    if (!mounted) return;
+    setState(() {
+      _categories = list.whereType<Map>().map((c) => Map<String, dynamic>.from(c)).toList();
+    });
   }
 
-  void _showFilterModal() {
-    showModalBottomSheet(
+  bool get _priceFiltered => _priceRange.start > 0 || _priceRange.end < _maxPrice;
+
+  Future<void> _search() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final q = <String, String>{'page': '1', 'limit': '40'};
+    final text = _searchController.text.trim();
+    if (text.isNotEmpty) q['query'] = text;
+    if (_categoryId != null) q['categoryId'] = _categoryId!;
+    if (_priceRange.start > 0) q['minPrice'] = _priceRange.start.round().toString();
+    if (_priceRange.end < _maxPrice) q['maxPrice'] = _priceRange.end.round().toString();
+    if (_condition.isNotEmpty) q['condition'] = _condition;
+    final lat = _location.latitude;
+    final lng = _location.longitude;
+    final useGeo = _nearby && lat != null && lng != null;
+    if (useGeo) {
+      q['latitude'] = lat.toString();
+      q['longitude'] = lng.toString();
+      q['radiusKm'] = _radiusKm.round().toString();
+    }
+    switch (_sort) {
+      case 'price_asc':
+        q['sortBy'] = 'price';
+        q['sortOrder'] = 'asc';
+      case 'price_desc':
+        q['sortBy'] = 'price';
+        q['sortOrder'] = 'desc';
+      case 'distance':
+        if (useGeo) {
+          q['sortBy'] = 'distance';
+          q['sortOrder'] = 'asc';
+        }
+      default:
+        q['sortBy'] = 'createdAt';
+        q['sortOrder'] = 'desc';
+    }
+    try {
+      final uri = Uri.parse(ApiConfig.searchUrl).replace(queryParameters: q);
+      final res = await http.get(uri, headers: {'Accept': 'application/json'}).timeout(const Duration(seconds: 15));
+      final body = jsonDecode(res.body);
+      if (res.statusCode != 200) {
+        throw Exception(body is Map ? (body['message'] ?? 'Search failed') : 'Search failed');
+      }
+      final data = body is Map ? body['data'] : null;
+      final items = data is Map && data['items'] is List ? data['items'] as List : const [];
+      if (!mounted) return;
+      setState(() {
+        _results = items.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+        _total = data is Map && data['total'] is num ? (data['total'] as num).toInt() : _results.length;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not load results. Pull down to retry.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _onQueryChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), _search);
+  }
+
+  Future<bool> _ensureLocation() async {
+    // The location service starts with Bangalore coordinates as a default;
+    // only trust them if the user picked a location or GPS confirmed it.
+    final known = _location.hasSavedLocation || _location.isRealGps;
+    if (known && _location.latitude != null && _location.longitude != null) return true;
+    setState(() => _detecting = true);
+    try {
+      await _location.detectCurrentLocation();
+    } catch (_) {/* handled below */}
+    if (mounted) setState(() => _detecting = false);
+    final ok = _location.lastSource != 'none' && _location.latitude != null && _location.longitude != null;
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_location.lastError ?? 'Could not get your location.'),
+          action: SnackBarAction(label: 'Settings', onPressed: () => _location.openSettings()),
+        ),
+      );
+    }
+    return ok;
+  }
+
+  Future<void> _toggleNearby() async {
+    if (!_nearby && !await _ensureLocation()) return;
+    setState(() => _nearby = !_nearby);
+    _search();
+  }
+
+  Future<void> _saveSearch() async {
+    final text = _searchController.text.trim();
+    if (!AuthSession.isLoggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please log in to save searches')));
+      return;
+    }
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Type something to search first')));
+      return;
+    }
+    try {
+      await SavedSearchService().create(query: text, categoryId: _categoryId, city: _location.currentCity);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Search saved. You will be alerted about new matches.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
+  String _formatPrice(num v) {
+    final s = v.round().toString();
+    if (s.length <= 3) return '₹$s';
+    final last3 = s.substring(s.length - 3);
+    var rest = s.substring(0, s.length - 3);
+    final parts = <String>[];
+    while (rest.length > 2) {
+      parts.insert(0, rest.substring(rest.length - 2));
+      rest = rest.substring(0, rest.length - 2);
+    }
+    if (rest.isNotEmpty) parts.insert(0, rest);
+    return '₹${parts.join(',')},$last3';
+  }
+
+  Future<void> _openFilters() async {
+    String? cat = _categoryId;
+    RangeValues price = _priceRange;
+    String condition = _condition;
+    String sort = _sort;
+    bool nearby = _nearby;
+    double radius = _radiusKm;
+    final minCtl = TextEditingController(text: price.start > 0 ? price.start.round().toString() : '');
+    final maxCtl = TextEditingController(text: price.end < _maxPrice ? price.end.round().toString() : '');
+
+    final applied = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.70,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+                ),
+                const SizedBox(height: 16),
+                Row(children: [
+                  const Expanded(child: Text('Filters', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+                  TextButton(
+                    onPressed: () => setSheet(() {
+                      cat = null;
+                      price = const RangeValues(0, _maxPrice);
+                      minCtl.clear();
+                      maxCtl.clear();
+                      condition = '';
+                      sort = 'newest';
+                      nearby = false;
+                    }),
+                    child: const Text('Clear all'),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                const Text('Category', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  ChoiceChip(label: const Text('All'), selected: cat == null, onSelected: (_) => setSheet(() => cat = null)),
+                  ..._categories.map((c) => ChoiceChip(
+                        label: Text((c['name'] ?? '').toString()),
+                        selected: cat == c['id'],
+                        selectedColor: AppColors.appGreen.withValues(alpha: 0.15),
+                        onSelected: (_) => setSheet(() => cat = c['id']?.toString()),
+                      )),
+                ]),
+                const SizedBox(height: 20),
+                const Text('Price range (₹)', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: minCtl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Min', border: OutlineInputBorder(), isDense: true),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Search Filters', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 18, color: AppColors.appDark)),
-                      TextButton(
-                        onPressed: () {
-                          setModalState(() {
-                            _selectedCategory = 'All';
-                            _priceRange = const RangeValues(0, 150000);
-                            _selectedRadius = '25 km';
-                          });
-                        },
-                        child: const Text('Reset All', style: TextStyle(fontFamily: 'Poppins', color: Colors.red)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Category Filter
-                  const Text('Category', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: _categories.map((cat) {
-                        final isSel = cat == _selectedCategory;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(cat, style: TextStyle(fontFamily: 'Poppins', fontSize: 12, color: isSel ? Colors.white : AppColors.appDark)),
-                            selected: isSel,
-                            selectedColor: AppColors.appGreen,
-                            backgroundColor: const Color(0xFFF1F5F9),
-                            onSelected: (_) => setModalState(() => _selectedCategory = cat),
-                          ),
-                        );
-                      }).toList(),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–')),
+                  Expanded(
+                    child: TextField(
+                      controller: maxCtl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Max', border: OutlineInputBorder(), isDense: true),
                     ),
                   ),
-                  const SizedBox(height: 20),
-
-                  // Price Range Filter
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Price Range', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 13)),
-                      Text(
-                        '₹${_priceRange.start.round()} - ₹${_priceRange.end.round()}',
-                        style: const TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, color: AppColors.appGreen, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                  RangeSlider(
-                    values: _priceRange,
-                    min: 0,
-                    max: 200000,
-                    divisions: 40,
+                ]),
+                const SizedBox(height: 20),
+                const Text('Condition', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _conditions.entries
+                      .map((e) => ChoiceChip(
+                            label: Text(e.value),
+                            selected: condition == e.key,
+                            onSelected: (_) => setSheet(() => condition = e.key),
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Near me', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(nearby ? 'Within ${radius.round()} km of ${_location.currentCity}' : 'Show listings anywhere'),
+                  value: nearby,
+                  activeTrackColor: AppColors.appGreen,
+                  onChanged: (v) async {
+                    if (v && !await _ensureLocation()) return;
+                    setSheet(() => nearby = v);
+                  },
+                ),
+                if (nearby)
+                  Slider(
+                    value: radius,
+                    min: 1,
+                    max: 100,
+                    divisions: 99,
+                    label: '${radius.round()} km',
                     activeColor: AppColors.appGreen,
-                    inactiveColor: Colors.grey.shade200,
-                    onChanged: (val) => setModalState(() => _priceRange = val),
+                    onChanged: (v) => setSheet(() => radius = v),
                   ),
-                  const SizedBox(height: 16),
-
-                  // Distance Radius
-                  const Text('Distance Radius', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: ['5 km', '10 km', '25 km', '50 km'].map((radius) {
-                      final isSel = radius == _selectedRadius;
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(
-                            label: Text(radius, style: TextStyle(fontFamily: 'Poppins', fontSize: 11, color: isSel ? Colors.white : AppColors.appDark)),
-                            selected: isSel,
-                            selectedColor: AppColors.appGreen,
-                            onSelected: (_) => setModalState(() => _selectedRadius = radius),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const Spacer(),
-
-                  // Apply Button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {});
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.appGreen,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      child: const Text('Apply Filters', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, color: Colors.white)),
+                const SizedBox(height: 12),
+                const Text('Sort by', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _sorts.entries
+                      .where((e) => e.key != 'distance' || nearby)
+                      .map((e) => ChoiceChip(
+                            label: Text(e.value),
+                            selected: sort == e.key,
+                            onSelected: (_) => setSheet(() => sort = e.key),
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.appGreen,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
+                    onPressed: () {
+                      final min = double.tryParse(minCtl.text.trim()) ?? 0;
+                      final max = double.tryParse(maxCtl.text.trim()) ?? _maxPrice;
+                      if (min < 0 || max < 0 || min > max) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Min price must be less than max price')),
+                        );
+                        return;
+                      }
+                      price = RangeValues(min, max.clamp(0, _maxPrice).toDouble());
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Apply filters', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
                   ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
+
+    if (applied == true) {
+      setState(() {
+        _categoryId = cat;
+        _priceRange = price;
+        _condition = condition;
+        _sort = (sort == 'distance' && !nearby) ? 'newest' : sort;
+        _nearby = nearby;
+        _radiusKm = radius;
+      });
+      _search();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _filteredResults;
+    final catName = _categoryId == null
+        ? null
+        : _categories.firstWhere((c) => c['id'] == _categoryId, orElse: () => const {})['name']?.toString();
+    final activeChips = <Widget>[
+      if (catName != null)
+        InputChip(label: Text(catName), onDeleted: () { setState(() => _categoryId = null); _search(); }),
+      if (_priceFiltered)
+        InputChip(
+          label: Text('${_formatPrice(_priceRange.start)} – ${_priceRange.end >= _maxPrice ? 'Any' : _formatPrice(_priceRange.end)}'),
+          onDeleted: () { setState(() => _priceRange = const RangeValues(0, _maxPrice)); _search(); },
+        ),
+      if (_condition.isNotEmpty)
+        InputChip(label: Text(_conditions[_condition]!), onDeleted: () { setState(() => _condition = ''); _search(); }),
+    ];
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        scrolledUnderElevation: 1,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.appDark, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Container(
-          height: 42,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: TextField(
-            controller: _searchController,
-            autofocus: widget.initialQuery.isEmpty,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontFamily: 'Poppins', fontSize: 13),
-            decoration: InputDecoration(
-              hintText: 'Search electronics, bikes, cars...',
-              hintStyle: TextStyle(fontFamily: 'Poppins', fontSize: 13, color: Colors.grey.shade400),
-              prefixIcon: Icon(Icons.search_rounded, size: 20, color: Colors.grey.shade500),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 18),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() {});
-                      },
-                    )
-                  : null,
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-            ),
-          ),
+        iconTheme: const IconThemeData(color: AppColors.appDark),
+        titleSpacing: 0,
+        title: TextField(
+          controller: _searchController,
+          autofocus: widget.initialQuery.isEmpty && !widget.openFilters,
+          textInputAction: TextInputAction.search,
+          onChanged: _onQueryChanged,
+          onSubmitted: (_) => _search(),
+          decoration: const InputDecoration(hintText: 'Search mobiles, cars, furniture…', border: InputBorder.none),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.tune_rounded, color: AppColors.appGreen),
-            onPressed: _showFilterModal,
-          ),
+          IconButton(tooltip: 'Save search', icon: const Icon(Icons.bookmark_add_outlined), onPressed: _saveSearch),
+          IconButton(tooltip: 'Filters', icon: const Icon(Icons.tune), onPressed: _openFilters),
         ],
       ),
       body: Column(
         children: [
-          // Recent Searches Quick Bar (if query empty)
-          if (_searchController.text.isEmpty) ...[
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              color: Colors.white,
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                FilterChip(
+                  avatar: _detecting
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.near_me, size: 16, color: _nearby ? Colors.white : AppColors.appGreen),
+                  label: Text(_nearby ? 'Near me · ${_radiusKm.round()} km' : 'Near me'),
+                  selected: _nearby,
+                  showCheckmark: false,
+                  selectedColor: AppColors.appGreen,
+                  labelStyle: TextStyle(color: _nearby ? Colors.white : AppColors.appDark, fontWeight: FontWeight.w600),
+                  onSelected: _detecting ? null : (_) => _toggleNearby(),
+                ),
+                const SizedBox(width: 8),
+                ...activeChips.expand((w) => [w, const SizedBox(width: 8)]),
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(children: [
+              Expanded(
+                child: Text(_loading ? 'Searching…' : '$_total result${_total == 1 ? '' : 's'}',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+              ),
+              Text(_sorts[_sort]!, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+            ]),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _search,
+              child: _loading && _results.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? ListView(children: [const SizedBox(height: 120), Center(child: Text(_error!))])
+                      : _results.isEmpty
+                          ? ListView(children: const [
+                              SizedBox(height: 120),
+                              Icon(Icons.search_off, size: 48, color: Colors.grey),
+                              SizedBox(height: 12),
+                              Center(child: Text('No listings match your search.')),
+                            ])
+                          : GridView.builder(
+                              padding: const EdgeInsets.all(12),
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 12,
+                                crossAxisSpacing: 12,
+                                childAspectRatio: 0.72,
+                              ),
+                              itemCount: _results.length,
+                              itemBuilder: (_, i) => _ResultCard(
+                                item: _results[i],
+                                priceText: _formatPrice((_results[i]['price'] as num?) ?? 0),
+                              ),
+                            ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultCard extends StatelessWidget {
+  const _ResultCard({required this.item, required this.priceText});
+  final Map<String, dynamic> item;
+  final String priceText;
+
+  @override
+  Widget build(BuildContext context) {
+    final images = item['images'] is List ? item['images'] as List : const [];
+    String imageUrl = '';
+    if (images.isNotEmpty && images.first is Map) {
+      final first = images.first as Map;
+      imageUrl = (first['thumbnailUrl'] ?? first['originalUrl'] ?? '').toString();
+    }
+    final location = item['location'] is Map ? item['location'] as Map : const {};
+    final distance = item['distance'];
+    final place = (location['area'] ?? location['city'] ?? '').toString();
+
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => ProductDetailScreen(product: {'id': item['id']?.toString() ?? ''})),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: imageUrl.isEmpty
+                  ? Container(
+                      color: const Color(0xFFF1F5F9),
+                      child: const Center(child: Icon(Icons.image_outlined, color: Colors.grey, size: 36)),
+                    )
+                  : Image.network(
+                      imageUrl,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: const Color(0xFFF1F5F9),
+                        child: const Center(child: Icon(Icons.broken_image_outlined, color: Colors.grey)),
+                      ),
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Recent Searches', style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: _recentSearches.map((term) {
-                      return ActionChip(
-                        label: Text(term, style: const TextStyle(fontFamily: 'Poppins', fontSize: 11)),
-                        backgroundColor: const Color(0xFFF1F5F9),
-                        side: BorderSide.none,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        onPressed: () {
-                          _searchController.text = term;
-                          setState(() {});
-                        },
-                      );
-                    }).toList(),
-                  ),
+                  Text(priceText, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.appGreen, fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text((item['title'] ?? '').toString(),
+                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    const Icon(Icons.location_on_outlined, size: 12, color: Color(0xFF94A3B8)),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        distance is num ? '$place · ${distance.toStringAsFixed(1)} km' : place,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                      ),
+                    ),
+                  ]),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
           ],
-
-          // Search Results Grid
-          Expanded(
-            child: results.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.search_off_rounded, size: 48, color: Colors.grey),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No products found matching "${_searchController.text}"',
-                          style: const TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                        const SizedBox(height: 4),
-                        Text('Try searching with different keywords or reset filters.', style: TextStyle(fontFamily: 'Poppins', fontSize: 12, color: Colors.grey.shade500)),
-                      ],
-                    ),
-                  )
-                : GridView.builder(
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 0.75,
-                    ),
-                    itemCount: results.length,
-                    itemBuilder: (context, index) {
-                      final item = results[index];
-                      final accent = item['accent'] as Color? ?? AppColors.appGreen;
-
-                      return InkWell(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProductDetailScreen(product: item),
-                            ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                height: 110,
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(alpha: 0.12),
-                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                                ),
-                                child: Center(
-                                  child: Icon(Icons.shopping_bag_rounded, size: 40, color: accent),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item['price'].toString(),
-                                      style: const TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.appGreen),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      item['title'].toString(),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.appDark),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      item['location'].toString(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontFamily: 'Poppins', fontSize: 10, color: Colors.grey.shade500),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+        ),
       ),
     );
   }

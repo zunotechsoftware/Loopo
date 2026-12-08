@@ -1,33 +1,72 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import MainLayout from '@/components/layout/MainLayout';
 import ProtectedRoute from '@/routes/ProtectedRoute';
-import { Bookmark, Bell, Trash2, ExternalLink } from 'lucide-react';
+import { Bookmark, Bell, Trash2, ExternalLink, Loader2 } from 'lucide-react';
 import { ROUTES } from '@/routes/routes';
 import { useAppDispatch } from '@/redux/hooks';
 import { showToast } from '@/redux/slices/uiSlice';
+import { savedSearchesApi, SavedSearch } from '@/services/savedSearchesApi';
 
+function timeAgo(iso: string): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return '1 day ago';
+  if (days < 7) return `${days} days ago`;
+  const weeks = Math.floor(days / 7);
+  return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
+}
+
+/** Real saved searches (GET/PATCH/DELETE /saved-searches). This page used to
+ * show three hardcoded example searches and only changed local state. */
 export default function SavedSearchesPage() {
   const dispatch = useAppDispatch();
+  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<SavedSearch[]>([]);
 
-  const [savedSearches, setSavedSearches] = useState([
-    { id: 'ss-1', query: 'iPhone 15 Pro', category: 'Mobiles', location: 'Bangalore', notifications: true, date: '2 days ago' },
-    { id: 'ss-2', query: 'Maruti Swift Automatic', category: 'Cars', location: 'Mumbai', notifications: false, date: '1 week ago' },
-    { id: 'ss-3', query: 'L-Shaped Sofa Set', category: 'Furniture', location: 'Bangalore', notifications: true, date: '2 weeks ago' },
-  ]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await savedSearchesApi.list();
+    if (res.success && Array.isArray(res.data)) setRows(res.data);
+    else dispatch(showToast(res.error || 'Could not load saved searches'));
+    setLoading(false);
+  }, [dispatch]);
 
-  const toggleNotif = (id: string) => {
-    setSavedSearches((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, notifications: !s.notifications } : s))
-    );
-    dispatch(showToast('Updated notification preferences'));
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const savedSearches = rows.map((r) => ({
+    id: r.id,
+    query: r.query,
+    category: r.category?.name || '',
+    location: r.city || 'Anywhere',
+    notifications: r.notificationsEnabled,
+    date: timeAgo(r.createdAt),
+  }));
+
+  const toggleNotif = async (id: string) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row) return;
+    const res = await savedSearchesApi.setNotifications(id, !row.notificationsEnabled);
+    if (res.success) {
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, notificationsEnabled: !r.notificationsEnabled } : r)));
+      dispatch(showToast('Updated notification preferences'));
+    } else {
+      dispatch(showToast(res.error || 'Could not update alerts'));
+    }
   };
 
-  const removeSearch = (id: string) => {
-    setSavedSearches((prev) => prev.filter((s) => s.id !== id));
-    dispatch(showToast('Removed saved search'));
+  const removeSearch = async (id: string) => {
+    const res = await savedSearchesApi.remove(id);
+    if (res.success) {
+      setRows((prev) => prev.filter((r) => r.id !== id));
+      dispatch(showToast('Removed saved search'));
+    } else {
+      dispatch(showToast(res.error || 'Could not remove saved search'));
+    }
   };
 
   return (
@@ -47,9 +86,14 @@ export default function SavedSearchesPage() {
           </div>
 
           <div className="space-y-3">
-            {savedSearches.length === 0 ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-slate-100 text-slate-400 font-medium text-sm">
-                No saved searches found.
+            {loading ? (
+              <div className="bg-white rounded-3xl p-12 flex items-center justify-center gap-2 border border-slate-100 text-slate-400 text-sm">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+              </div>
+            ) : savedSearches.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-100 text-slate-400 font-medium text-sm space-y-2">
+                <p>No saved searches yet.</p>
+                <p className="text-xs">Run a search and tap &quot;Save search&quot; to get alerts for new matching listings.</p>
               </div>
             ) : (
               savedSearches.map((item) => (
@@ -60,9 +104,11 @@ export default function SavedSearchesPage() {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <h3 className="font-extrabold text-slate-900 text-sm">&quot;{item.query}&quot;</h3>
-                      <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full">
-                        {item.category}
-                      </span>
+                      {item.category && (
+                        <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full">
+                          {item.category}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-400 font-medium">
                       Location: {item.location} • Saved {item.date}
@@ -83,7 +129,7 @@ export default function SavedSearchesPage() {
                     </button>
 
                     <Link
-                      href={`${ROUTES.SEARCH}?q=${encodeURIComponent(item.query)}&category=${encodeURIComponent(item.category)}`}
+                      href={`${ROUTES.SEARCH}?q=${encodeURIComponent(item.query)}${item.category ? `&category=${encodeURIComponent(item.category)}` : ''}`}
                       className="p-2 text-slate-600 hover:bg-slate-100 rounded-xl"
                       title="Run Search"
                     >

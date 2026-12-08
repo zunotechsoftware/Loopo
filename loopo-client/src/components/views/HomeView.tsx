@@ -19,7 +19,7 @@ import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { setActiveTab } from '@/redux/slices/navigationSlice';
 import { setCategoryFilter, fetchProductsThunk, searchProductsThunk } from '@/redux/slices/productsSlice';
 import { setLocationData, markAutoDetectAttempted } from '@/redux/slices/uiSlice';
-import { detectCurrentLocation } from '@/utils/detectLocation';
+import { detectCurrentLocation, toLocationData } from '@/utils/detectLocation';
 import { ROUTES } from '@/routes/routes';
 
 export default function HomeView() {
@@ -46,7 +46,11 @@ export default function HomeView() {
     if (!hasCoords && !hasAttemptedAutoDetect) {
       dispatch(markAutoDetectAttempted());
       detectCurrentLocation().then((loc) => {
-        dispatch(setLocationData({ ...loc, radiusKm: locationData.radiusKm || 15 }));
+        // A failed detection keeps the general feed instead of pretending
+        // the visitor is in a default city.
+        if (loc.source !== 'none') {
+          dispatch(setLocationData(toLocationData(loc, locationData.radiusKm || 15)));
+        }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,8 +101,13 @@ export default function HomeView() {
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
       {/* Hero Banner Section */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-50 via-teal-50/60 to-emerald-100/50 p-6 md:p-10 border border-emerald-100 shadow-sm">
-        <div className="relative z-10 max-w-xl space-y-4">
+      {/* The decorative image used to be absolutely positioned over the
+          right side of the banner. With both sidebars open the centre column
+          is often narrower than the text block, so the image sat on top of
+          the headline. It is now an in-flow flex item that only appears when
+          there is genuinely room for it. */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-50 via-teal-50/60 to-emerald-100/50 p-6 md:p-10 border border-emerald-100 shadow-sm flex items-center gap-6">
+        <div className="relative z-10 flex-1 min-w-0 max-w-xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-600/10 text-emerald-700 text-xs font-bold">
             <Sparkles className="w-3.5 h-3.5" />
             <span>India&apos;s #1 Sustainable Marketplace</span>
@@ -112,7 +121,7 @@ export default function HomeView() {
             Join millions of people on Loopo to buy, sell and give items a second life.
           </p>
 
-          <div className="flex items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               onClick={() => {
                 dispatch(setActiveTab('categories'));
@@ -134,11 +143,12 @@ export default function HomeView() {
         </div>
 
         {/* Decorative Product Illustration / Graphic */}
-        <div className="absolute right-4 bottom-0 hidden lg:block w-96 h-full pointer-events-none">
+        <div className="hidden 2xl:block shrink-0 pointer-events-none">
           <img
             src="https://images.unsplash.com/photo-1555041469-a586c61ea9bc?q=80&w=800&auto=format&fit=crop"
-            alt="Hero Banner Decor"
-            className="w-80 h-48 object-cover rounded-2xl shadow-2xl transform rotate-3 translate-y-6 border-4 border-white"
+            alt=""
+            aria-hidden="true"
+            className="w-72 h-44 object-cover rounded-2xl shadow-2xl transform rotate-3 border-4 border-white"
           />
         </div>
       </div>

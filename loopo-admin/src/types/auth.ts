@@ -24,4 +24,5 @@ export function hasAdminPortalAccess(user?: Pick<User, 'isAdminRole'> | null): b
 export interface AuthResponse {
   user: User;
   accessToken: string;
+  refreshToken?: string;
 }

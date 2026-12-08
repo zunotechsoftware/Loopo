@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_session.dart';
@@ -239,48 +238,33 @@ class ProductService {
     };
     final bytes = await file.readAsBytes();
 
-    final upResponse = await ApiClient.post(
-      Uri.parse(ApiConfig.productImageUploadUrlUrl(productId)),
-      body: jsonEncode({'fileName': fileName, 'fileType': mimeType}),
-    ).timeout(const Duration(seconds: 20));
-
-    final upBody = jsonDecode(upResponse.body) as Map<String, dynamic>;
-    if (upResponse.statusCode != 200 && upResponse.statusCode != 201) {
-      throw Exception(
-        upBody['message'] ??
-            'Could not get an upload URL for this photo (${upResponse.statusCode})',
-      );
-    }
-    final data = upBody['data'] as Map<String, dynamic>;
-    final uploadUrl = data['uploadUrl'] as String;
-    final fileKey = data['fileKey'] as String;
-    final fileUrl = data['fileUrl'] as String;
-
-    // Straight to S3/MinIO via plain http, not ApiClient - different origin
-    // than our backend, must not carry our Bearer token or a JSON
-    // content-type.
-    final putResponse = await http
-        .put(
-          Uri.parse(uploadUrl),
-          headers: {'Content-Type': mimeType},
-          body: bytes,
-        )
-        .timeout(const Duration(seconds: 30));
-    if (putResponse.statusCode != 200) {
-      throw Exception('Failed to upload photo to storage (${putResponse.statusCode})');
-    }
-
-    final attachResponse = await ApiClient.post(
-      Uri.parse(ApiConfig.productImagesUrl(productId)),
-      body: jsonEncode({'fileUrl': fileUrl, 'fileKey': fileKey, 'sortOrder': sortOrder}),
-    ).timeout(const Duration(seconds: 20));
-
-    final attachBody = jsonDecode(attachResponse.body) as Map<String, dynamic>;
-    if (attachResponse.statusCode == 200 || attachResponse.statusCode == 201) {
-      return attachBody['data'] as Map<String, dynamic>;
+    // Uploaded and attached in one step through our API
+    // (POST /products/:id/images/upload) instead of PUTting to an S3
+    // presigned URL from the device.
+    final response = await ApiClient.multipart(
+      Uri.parse(ApiConfig.productImageDirectUploadUrl(productId)),
+      fileField: 'file',
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+      fields: {'sortOrder': '$sortOrder'},
+    );
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      attachBody['message'] ?? 'Failed to attach photo to listing (${attachResponse.statusCode})',
+      body['message'] ?? 'Failed to upload photo (${response.statusCode})',
     );
   }
+
+  /// Removes one photo from a listing (DELETE /products/images/:id).
+  Future<void> deleteProductImage(String imageId) async {
+    final response = await ApiClient.delete(Uri.parse(ApiConfig.productImageDeleteUrl(imageId)))
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw Exception('Failed to remove photo (${response.statusCode})');
+    }
+  }
+
 }

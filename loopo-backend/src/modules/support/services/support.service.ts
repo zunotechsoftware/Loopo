@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database/prisma.service';
 import {
   FilterTicketsDto,
@@ -7,7 +7,9 @@ import {
   UpdateTicketStatusDto,
   UpdateTicketPriorityDto,
   AssignAgentDto,
-  EscalateTicketDto
+  EscalateTicketDto,
+  CreateTicketDto,
+  UserReplyTicketDto,
 } from '../dto/support.dto';
 import { Prisma } from '@prisma/client';
 
@@ -234,4 +236,117 @@ export class SupportService {
 
     return updatedTicket;
   }
+
+  // ---------------------------------------------------------------------
+  // User-facing ticket operations (buyer / seller). Before these existed,
+  // the website's "Contact Support" form never called the API at all, so
+  // tickets never reached the admin Support Tickets page and users had no
+  // way to see their own tickets.
+  // ---------------------------------------------------------------------
+
+  private async generateTicketNumber(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const n = Math.floor(1000000 + Math.random() * 9000000);
+      const ticketNumber = `TKT-${n}`;
+      const exists = await this.prisma.supportTicket.findUnique({ where: { ticketNumber } });
+      if (!exists) return ticketNumber;
+    }
+    return `TKT-${Date.now()}`;
+  }
+
+  async createUserTicket(userId: string, dto: CreateTicketDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || user.phone || 'User';
+    const ticketNumber = await this.generateTicketNumber();
+
+    return this.prisma.supportTicket.create({
+      data: {
+        ticketNumber,
+        userId: user.id,
+        userName,
+        userEmail: user.email || '',
+        userPhone: user.phone || null,
+        subject: dto.subject.trim(),
+        category: dto.category?.trim() || 'General',
+        channel: 'WEB',
+        relatedProductName: dto.relatedProductName || null,
+        messages: {
+          create: {
+            senderId: user.id,
+            senderType: 'USER',
+            senderName: userName,
+            message: dto.message.trim(),
+          },
+        },
+        activityLogs: {
+          create: { operator: userName, action: 'Ticket created by user' },
+        },
+      },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+  }
+
+  async listUserTickets(userId: string) {
+    return this.prisma.supportTicket.findMany({
+      where: { userId },
+      orderBy: { lastReplyAt: 'desc' },
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        category: true,
+        status: true,
+        priority: true,
+        lastReplyAt: true,
+        createdAt: true,
+        _count: { select: { messages: true } },
+      },
+    });
+  }
+
+  /** Owner-only view. Internal notes and activity logs are staff-only and
+   * deliberately not returned. */
+  async getUserTicket(userId: string, id: string) {
+    const ticket = await this.prisma.supportTicket.findFirst({
+      where: isUuid(id) ? { id } : { ticketNumber: id.replace('#', '') },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!ticket) throw new NotFoundException('Support ticket not found');
+    if (ticket.userId !== userId) throw new ForbiddenException('You do not have access to this ticket');
+    return ticket;
+  }
+
+  async userReply(userId: string, id: string, dto: UserReplyTicketDto) {
+    const ticket = await this.getUserTicket(userId, id);
+    if (ticket.status === 'CLOSED') {
+      throw new ForbiddenException('This ticket is closed. Please open a new ticket.');
+    }
+    const senderName = ticket.userName;
+    const [message] = await this.prisma.$transaction([
+      this.prisma.ticketMessage.create({
+        data: { ticketId: ticket.id, senderId: userId, senderType: 'USER', senderName, message: dto.message.trim() },
+      }),
+      this.prisma.supportTicket.update({
+        where: { id: ticket.id },
+        data: {
+          lastReplyAt: new Date(),
+          // A user reply on a resolved / waiting ticket puts it back in the queue.
+          status: ticket.status === 'RESOLVED' || ticket.status === 'WAITING_FOR_USER' ? 'OPEN' : ticket.status,
+        },
+      }),
+      this.prisma.ticketActivityLog.create({
+        data: { ticketId: ticket.id, operator: senderName, action: 'User replied' },
+      }),
+    ]);
+    return message;
+  }
+}
+
+function isUuid(v: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }

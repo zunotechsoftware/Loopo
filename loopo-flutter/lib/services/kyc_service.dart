@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import 'api_client.dart';
 
@@ -24,45 +23,29 @@ class KycService {
       _ => 'image/jpeg',
     };
     final bytes = await file.readAsBytes();
-
-    final upResponse = await ApiClient.post(
-      Uri.parse(ApiConfig.kycUploadUrlUrl),
-      body: jsonEncode({
-        'slot': slot,
-        'fileName': fileName,
-        'fileType': mimeType,
-        'fileSize': bytes.length,
-      }),
-    ).timeout(const Duration(seconds: 20));
-
-    final upBody = jsonDecode(upResponse.body) as Map<String, dynamic>;
-    if (upResponse.statusCode != 200 && upResponse.statusCode != 201) {
-      throw Exception(
-        upBody['message'] ??
-            'Could not get an upload URL for $slot (${upResponse.statusCode})',
-      );
-    }
-    final data = upBody['data'] as Map<String, dynamic>;
-    final uploadUrl = data['uploadUrl'] as String;
-    final mediaId = data['mediaId'] as String;
-
-    // Straight to S3/MinIO via plain http, not ApiClient - different origin
-    // than our backend, must not carry our Bearer token or a JSON
-    // content-type.
-    final putResponse = await http
-        .put(
-          Uri.parse(uploadUrl),
-          headers: {'Content-Type': mimeType},
-          body: bytes,
-        )
-        .timeout(const Duration(seconds: 30));
-    if (putResponse.statusCode != 200) {
-      throw Exception(
-        'Failed to upload $slot image to storage (${putResponse.statusCode})',
-      );
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw Exception('The $slot image must be under 5MB.');
     }
 
-    return mediaId;
+    // Uploaded through our API (POST /kyc/upload). The previous flow PUT the
+    // file straight to an S3 presigned URL, which failed whenever the
+    // storage host wasn't reachable from the device.
+    final response = await ApiClient.multipart(
+      Uri.parse(ApiConfig.kycDirectUploadUrl),
+      fileField: 'file',
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+      fields: {'slot': slot},
+    );
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception(
+        body['message'] ?? 'Could not upload the $slot image (${response.statusCode})',
+      );
+    }
+    final data = body['data'] as Map<String, dynamic>;
+    return data['mediaId'] as String;
   }
 
   /// Submits (or updates, if [isUpdate]) the current user's KYC application.

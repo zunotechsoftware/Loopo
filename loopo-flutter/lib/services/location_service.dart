@@ -102,106 +102,171 @@ class LocationService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetch Real-Time GPS Location using Device Hardware Sensors + Reverse Geocoding
-  Future<Map<String, String>> detectCurrentLocation() async {
-    try {
-      // 1. Check if location services are enabled on device
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        debugPrint('Location services disabled on device. Using IP fallback.');
-        return await _fallbackIpLocation();
-      }
+  /// Why the last [detectCurrentLocation] call didn't get a GPS fix (null
+  /// when GPS worked). Screens show this so the user knows to enable
+  /// location services or grant permission.
+  String? _lastError;
+  String? get lastError => _lastError;
 
-      // 2. Check and request location permissions
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+  /// 'gps', 'ip' (approximate, from the network) or 'none' (failed - the
+  /// previous location was kept) for the last detection.
+  String _lastSource = 'none';
+  String get lastSource => _lastSource;
+
+  /// True when location permission is permanently denied, so the UI can
+  /// offer to open the app's settings.
+  bool _permissionBlocked = false;
+  bool get permissionBlocked => _permissionBlocked;
+
+  Future<bool> openSettings() =>
+      _permissionBlocked ? Geolocator.openAppSettings() : Geolocator.openLocationSettings();
+
+  /// Real GPS location (Android, iOS and web), with reverse geocoding.
+  ///
+  /// Fixes over the previous version:
+  /// - a 4s timeout at medium accuracy often expired before a cold GPS fix,
+  ///   so phones silently fell back to the much less accurate IP lookup;
+  ///   now waits up to 15s and falls back to the last known position;
+  /// - if reverse geocoding failed (e.g. no network for the geocoder, or the
+  ///   web build, where the geocoding plugin isn't available) the real GPS
+  ///   fix was thrown away; now the coordinates are always kept;
+  /// - when everything failed it set the location to "Bangalore" while
+  ///   keeping whatever coordinates were there before, so the city and the
+  ///   coordinates used for "Near me" could disagree. Now a failure leaves
+  ///   the previous location untouched and reports why.
+  Future<Map<String, String>> detectCurrentLocation() async {
+    _lastError = null;
+    _permissionBlocked = false;
+    Position? position;
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _lastError = 'Location services are turned off on this device.';
+      } else {
+        var permission = await Geolocator.checkPermission();
         if (permission == LocationPermission.denied) {
-          debugPrint('Location permissions denied by user. Using IP fallback.');
-          return await _fallbackIpLocation();
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.deniedForever) {
+          _permissionBlocked = true;
+          _lastError = 'Location permission is blocked. Allow it in Settings to use GPS.';
+        } else if (permission == LocationPermission.denied ||
+            permission == LocationPermission.unableToDetermine) {
+          _lastError = 'Location permission was not granted.';
+        } else {
+          try {
+            position = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(
+                accuracy: LocationAccuracy.high,
+                timeLimit: Duration(seconds: 15),
+              ),
+            );
+          } catch (e) {
+            debugPrint('GPS fix failed: $e');
+            if (!kIsWeb) {
+              position = await Geolocator.getLastKnownPosition();
+            }
+            if (position == null) {
+              _lastError = 'Could not get a GPS fix. Try again outdoors or near a window.';
+            }
+          }
         }
       }
-
-      if (permission == LocationPermission.deniedForever) {
-        debugPrint('Location permissions permanently denied. Using IP fallback.');
-        return await _fallbackIpLocation();
-      }
-
-      // 3. Fetch real-time GPS position from hardware sensors
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 4),
-        ),
-      );
-
-      // 4. Reverse-geocode GPS coordinates to retrieve actual City, State & Country
-      final placemarks = await placemarkFromCoordinates(
-        position.latitude,
-        position.longitude,
-      ).timeout(const Duration(seconds: 4));
-
-      if (placemarks.isNotEmpty) {
-        final place = placemarks.first;
-        final city = (place.locality?.isNotEmpty == true
-                ? place.locality
-                : place.subAdministrativeArea?.isNotEmpty == true
-                    ? place.subAdministrativeArea
-                    : place.administrativeArea) ??
-            'Bangalore';
-
-        final state = place.administrativeArea ?? 'Karnataka';
-        final country = place.country ?? 'India';
-
-        setLocation(
-          city: city,
-          state: state,
-          country: country,
-          lat: position.latitude,
-          lng: position.longitude,
-          isGps: true,
-        );
-
-        return {'city': city, 'state': state, 'country': country};
-      }
     } catch (e) {
-      debugPrint('Real-time GPS error, falling back to IP detection: $e');
+      debugPrint('Location error: $e');
+      _lastError ??= 'Could not access the device location.';
     }
 
-    return await _fallbackIpLocation();
+    if (position != null) {
+      final place = await _reverseGeocode(position.latitude, position.longitude);
+      setLocation(
+        city: place['city']!,
+        state: place['state']!,
+        country: place['country']!,
+        lat: position.latitude,
+        lng: position.longitude,
+        isGps: true,
+      );
+      _lastSource = 'gps';
+      return place;
+    }
+
+    return _fallbackIpLocation();
   }
 
-  /// IP Geolocation fallback when GPS is disabled or permissions are denied
+  /// City / state / country for coordinates: the native geocoder first
+  /// (Android / iOS), then BigDataCloud's free keyless endpoint (the same one
+  /// the website uses), then a neutral label - never discarding the fix.
+  Future<Map<String, String>> _reverseGeocode(double lat, double lng) async {
+    if (!kIsWeb) {
+      try {
+        final placemarks = await placemarkFromCoordinates(lat, lng)
+            .timeout(const Duration(seconds: 6));
+        if (placemarks.isNotEmpty) {
+          final p = placemarks.first;
+          final city = [p.locality, p.subAdministrativeArea, p.administrativeArea]
+              .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
+          if (city != null) {
+            return {
+              'city': city,
+              'state': p.administrativeArea ?? '',
+              'country': p.country ?? '',
+            };
+          }
+        }
+      } catch (e) {
+        debugPrint('Native reverse geocoding failed: $e');
+      }
+    }
+    try {
+      final res = await http
+          .get(Uri.parse(
+              'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lng&localityLanguage=en'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final geo = jsonDecode(res.body);
+        final city = (geo['city']?.toString().isNotEmpty == true ? geo['city'] : geo['locality'])?.toString();
+        if (city != null && city.isNotEmpty) {
+          return {
+            'city': city,
+            'state': geo['principalSubdivision']?.toString() ?? '',
+            'country': geo['countryName']?.toString() ?? '',
+          };
+        }
+      }
+    } catch (e) {
+      debugPrint('Web reverse geocoding failed: $e');
+    }
+    return {'city': 'Current location', 'state': '', 'country': ''};
+  }
+
+  /// Approximate, network-based location when GPS isn't available. Only
+  /// applied when the lookup returns real coordinates.
   Future<Map<String, String>> _fallbackIpLocation() async {
     try {
       final response = await http
           .get(Uri.parse('https://ipapi.co/json/'))
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final city = data['city']?.toString() ?? 'Bangalore';
-        final region = data['region']?.toString() ?? 'Karnataka';
-        final country = data['country_name']?.toString() ?? 'India';
         final lat = double.tryParse(data['latitude']?.toString() ?? '');
         final lng = double.tryParse(data['longitude']?.toString() ?? '');
-
-        setLocation(
-          city: city,
-          state: region,
-          country: country,
-          lat: lat,
-          lng: lng,
-          isGps: false,
-        );
-
-        return {'city': city, 'state': region, 'country': country};
+        final city = data['city']?.toString();
+        if (lat != null && lng != null && city != null && city.isNotEmpty) {
+          final region = data['region']?.toString() ?? '';
+          final country = data['country_name']?.toString() ?? '';
+          setLocation(city: city, state: region, country: country, lat: lat, lng: lng, isGps: false);
+          _lastSource = 'ip';
+          return {'city': city, 'state': region, 'country': country};
+        }
       }
     } catch (e) {
       debugPrint('IP fallback error: $e');
     }
 
-    setLocation(city: 'Bangalore', state: 'Karnataka', country: 'India', isGps: false);
-    return {'city': 'Bangalore', 'state': 'Karnataka', 'country': 'India'};
+    _lastSource = 'none';
+    _lastError ??= 'Could not detect your location.';
+    return {'city': _currentCity, 'state': _currentState, 'country': _currentCountry, 'failed': 'true'};
   }
 }

@@ -228,16 +228,17 @@ export class ChatService {
       // Mark as DELIVERED if online
       await this.chatRepo.updateMessageStatus(message.id, MessageStatus.DELIVERED);
       message.status = MessageStatus.DELIVERED;
-    } else {
-      // recipient is offline: Queue push notification job
-      await this.notificationQueue.add('send_push', {
-        type: 'NEW_CHAT_MESSAGE',
-        userId: recipientId,
-        senderId,
-        content: dto.content || '',
-        conversationId: dto.conversationId,
-      });
     }
+
+    // Online or not, the recipient may not be looking at this conversation -
+    // the notification processor decides whether to raise one.
+    await this.notificationQueue.add('send_push', {
+      type: 'NEW_CHAT_MESSAGE',
+      userId: recipientId,
+      senderId,
+      content: dto.content || '',
+      conversationId: dto.conversationId,
+    });
 
     // Increment recipient's unread count in Redis
     const unreadKey = `chat:unread:${recipientId}:${dto.conversationId}`;

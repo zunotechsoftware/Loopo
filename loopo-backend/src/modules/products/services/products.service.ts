@@ -1,10 +1,11 @@
+import { randomUUID } from 'crypto';
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException, Inject } from '@nestjs/common';
 import { ProductsRepository } from '../repositories/products.repository';
 import { CategoriesService } from '../../categories/services/categories.service';
 import { AttributesService } from '../../categories/services/attributes.service';
 import { InteractionsService } from '../../interactions/services/interactions.service';
 import { SavedSearchesService } from '../../saved-searches/services/saved-searches.service';
-import { CreateProductDto, CreateBulkProductsDto, UpdateProductDto, ListingSearchQueryDto } from '../dto/product.dto';
+import { CreateProductDto, CreateBulkProductsDto, UpdateProductDto, ListingSearchQueryDto, AdminCreateProductDto } from '../dto/product.dto';
 import { RedisService } from '../../../shared/redis/redis.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -73,6 +74,7 @@ export class ProductsService {
         sellerId,
         categoryId: dto.categoryId,
         subcategoryId: dto.subcategoryId || null,
+        brandId: dto.brandId || null,
         title: dto.title,
         slug,
         description: dto.description,
@@ -532,7 +534,13 @@ export class ProductsService {
     return s3Data;
   }
 
-  async attachImage(productId: string, fileUrl: string, fileKey: string, sortOrder = 0) {
+  async attachImage(productId: string, fileUrl: string, fileKey: string, sortOrder = 0, sellerId?: string) {
+    // Previously anyone logged in could attach images to any listing.
+    if (sellerId) {
+      const owned = await this.productsRepo.findById(productId);
+      if (!owned) throw new NotFoundException(`Listing with ID ${productId} not found`);
+      if (owned.sellerId !== sellerId) throw new ForbiddenException('You do not own this listing');
+    }
     const img = await this.productsRepo.addImage({
       productId,
       originalUrl: fileUrl,
@@ -563,6 +571,26 @@ export class ProductsService {
     return img;
   }
 
+  /** Server-side variant of getUploadUrl + attachImage (see
+   * POST /products/:id/images/upload). */
+  async uploadAndAttachImage(
+    productId: string,
+    file: { buffer: Buffer; mimetype: string },
+    sortOrder: number,
+    userId: string,
+    isAdmin: boolean,
+  ) {
+    const product = await this.productsRepo.findById(productId);
+    if (!product) throw new NotFoundException(`Listing with ID ${productId} not found`);
+    if (!isAdmin && product.sellerId !== userId) {
+      throw new ForbiddenException('You do not own this listing');
+    }
+    const ext = file.mimetype.split('/')[1] === 'jpeg' ? 'jpg' : file.mimetype.split('/')[1];
+    const fileKey = `listing_images/${product.sellerId}/${randomUUID()}.${ext}`;
+    const fileUrl = await this.s3Service.uploadBuffer(file.buffer, fileKey, file.mimetype);
+    return this.attachImage(productId, fileUrl, fileKey, sortOrder);
+  }
+
   async deleteImage(imageId: string, sellerId: string) {
     const image = await this.productsRepo.findImageById(imageId);
     if (!image) {
@@ -587,6 +615,31 @@ export class ProductsService {
   }
 
   // --- Workflow Moderation ---
+  /** Admin "Add Listing": create on behalf of a seller. The admin portal's
+   * Add Listing page used to be a mock that never called any API. */
+  async adminCreateProduct(dto: AdminCreateProductDto, adminId: string) {
+    if (!(await this.productsRepo.activeUserExists(dto.sellerId))) {
+      throw new NotFoundException('Seller account not found');
+    }
+    if (dto.brandId && !(await this.productsRepo.activeBrandExists(dto.brandId))) {
+      throw new NotFoundException('Brand not found');
+    }
+
+    const { sellerId, status, ...productDto } = dto;
+    const created = await this.createProduct(productDto as CreateProductDto, sellerId);
+    await this.productsRepo.update(created!.id, { product: { createdBy: adminId } });
+
+    const target = status || 'APPROVED';
+    if (target === 'APPROVED') {
+      return this.approveProduct(created!.id, adminId);
+    }
+    if (target === 'DRAFT') {
+      await this.productsRepo.update(created!.id, { product: { status: ProductStatus.DRAFT } });
+      await this.invalidateListingCache(created!.id, created!.slug);
+    }
+    return this.productsRepo.findById(created!.id);
+  }
+
   async approveProduct(id: string, moderatorId: string) {
     const product = await this.productsRepo.findById(id);
     if (!product) {

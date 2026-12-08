@@ -7,6 +7,7 @@ import { PrismaService } from '../../../shared/database/prisma.service';
 import { S3Service } from '../../../shared/services/s3.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import { randomUUID } from 'crypto';
 
 const SLOT_TO_CATEGORY: Record<KycUploadSlot, string> = {
   FRONT: 'KYC_FRONT',
@@ -65,6 +66,38 @@ export class KycService {
       fileKey,
       mediaId: media.id,
     };
+  }
+
+  /** Server-side upload used by POST /kyc/upload (see controller). */
+  async uploadDocument(
+    userId: string,
+    slot: KycUploadSlot,
+    file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
+  ) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
+      throw new BadRequestException('Only JPEG, PNG, and WEBP image formats are supported.');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new BadRequestException('File size exceeds the 5MB limit');
+    }
+    const category = SLOT_TO_CATEGORY[slot];
+    const ext = file.mimetype.split('/')[1] === 'jpeg' ? 'jpg' : file.mimetype.split('/')[1];
+    const fileKey = `${category}/${userId}/${randomUUID()}.${ext}`;
+    const fileUrl = await this.s3Service.uploadBuffer(file.buffer, fileKey, file.mimetype);
+
+    const media = await this.prisma.mediaFile.create({
+      data: {
+        userId,
+        fileName: fileKey,
+        fileUrl,
+        fileSize: file.size,
+        mimeType: file.mimetype,
+        category,
+        status: 'PENDING',
+        createdBy: userId,
+      },
+    });
+    return { fileKey, mediaId: media.id };
   }
 
   /**

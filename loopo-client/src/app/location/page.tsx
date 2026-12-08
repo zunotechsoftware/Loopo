@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import MainLayout from '@/components/layout/MainLayout';
@@ -19,6 +19,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { setLocationData, showToast } from '@/redux/slices/uiSlice';
 import { ROUTES } from '@/routes/routes';
+import { detectCurrentLocation, toLocationData, reverseGeocodePoint, formatAccuracy } from '@/utils/detectLocation';
 
 // Leaflet touches `window` at import time, so it can only ever run in the
 // browser - loading it during SSR/static generation throws immediately.
@@ -76,68 +77,55 @@ export default function LocationPage() {
       : undefined
   );
 
-  const applyIpFallback = async (lat?: number, lng?: number) => {
-    try {
-      let city: string, state: string, country: string;
-      if (lat !== undefined && lng !== undefined) {
-        // Real reverse-geocoding of the actual GPS fix, via BigDataCloud's
-        // free, keyless client-side endpoint. ipapi.co (used here
-        // previously, including in an earlier "fix" that still got this
-        // wrong) is an IP-lookup service - it has no way to accept
-        // coordinates, so passing lat/lng into its URL just silently fell
-        // through to an IP-based guess (your ISP's location), completely
-        // ignoring the real GPS fix. Confirmed live: Coimbatore's real
-        // coordinates correctly resolve to Coimbatore here, not whatever
-        // city your network happens to egress through.
-        const geo = await fetch(
-          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
-        ).then((r) => r.json());
-        city = geo?.city || geo?.locality || 'Bangalore';
-        state = geo?.principalSubdivision || 'Karnataka';
-        country = geo?.countryName || 'India';
-      } else {
-        const ipRes = await fetch('https://ipapi.co/json/').then((r) => r.json());
-        city = ipRes?.city || 'Bangalore';
-        state = ipRes?.region || 'Karnataka';
-        country = ipRes?.country_name || 'India';
-      }
-      const displayName = `${city}, ${state}`;
-      setSelectedCity(displayName);
-      setCoords(lat !== undefined && lng !== undefined ? { lat, lng } : undefined);
-      dispatch(setLocationData({ displayName, city, state, country, latitude: lat, longitude: lng, radiusKm }));
-      dispatch(showToast(`📍 Location detected: ${city}, ${state}`));
-    } catch {
-      const fallback = { name: 'Bangalore, Karnataka', lat: 12.9716, lng: 77.5946 };
-      setSelectedCity(fallback.name);
-      setCoords({ lat: fallback.lat, lng: fallback.lng });
-      dispatch(setLocationData({
-        displayName: fallback.name, city: 'Bangalore', state: 'Karnataka', country: 'India',
-        latitude: fallback.lat, longitude: fallback.lng, radiusKm,
-      }));
-      dispatch(showToast('Could not detect location. Using default.'));
-    }
+  // A pin dropped on the map: name it via reverse geocoding but always keep
+  // the pinned coordinates. Previously a failed lookup replaced the pin
+  // with hardcoded Bangalore coordinates.
+  const applyPinnedLocation = async (lat: number, lng: number) => {
+    const loc = await reverseGeocodePoint(lat, lng);
+    setSelectedCity(loc.displayName);
+    setCoords({ lat, lng });
+    dispatch(setLocationData(toLocationData(loc, radiusKm)));
+    dispatch(showToast(`📍 Location set: ${loc.displayName}`));
   };
 
-  const handleDetectGps = () => {
+  // Uses the shared detector (GPS -> reverse geocode, falling back to an
+  // IP lookup that still returns approximate coordinates). The old inline
+  // version dropped the IP result's coordinates, so "Near me" stayed off.
+  const handleDetectGps = async () => {
+    setUserTouched(true);
     setIsDetectingGps(true);
-
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          setIsDetectingGps(false);
-          await applyIpFallback(position.coords.latitude, position.coords.longitude);
-        },
-        () => {
-          setIsDetectingGps(false);
-          applyIpFallback();
-        },
-        { timeout: 5000 }
-      );
-    } else {
+    try {
+      const loc = await detectCurrentLocation();
+      if (loc.source === 'none') {
+        dispatch(showToast(`${loc.error || 'Could not detect your location.'} Pick a city or drop a pin on the map instead.`));
+        return;
+      }
+      setSelectedCity(loc.displayName);
+      setCoords(loc.latitude !== undefined && loc.longitude !== undefined ? { lat: loc.latitude, lng: loc.longitude } : undefined);
+      dispatch(setLocationData(toLocationData(loc, radiusKm)));
+      dispatch(showToast(
+        loc.source === 'gps'
+          ? `📍 ${(loc.accuracyM ?? 0) > 5000 ? 'Approximate device location' : 'GPS location'}: ${loc.displayName} (${formatAccuracy(loc.accuracyM)})`
+          : `Approximate location: ${loc.displayName}. ${loc.error || ''}`,
+      ));
+    } finally {
       setIsDetectingGps(false);
-      applyIpFallback();
     }
   };
+
+  // The saved location is restored from localStorage after the first render,
+  // so on a direct visit this page's initial state was always the Bangalore
+  // default. Follow the store until the user picks something here.
+  const [userTouched, setUserTouched] = useState(false);
+  useEffect(() => {
+    if (userTouched) return;
+    setSelectedCity(currentLocationData.displayName);
+    if (currentLocationData.latitude !== undefined && currentLocationData.longitude !== undefined) {
+      setCoords({ lat: currentLocationData.latitude, lng: currentLocationData.longitude });
+    }
+    if (currentLocationData.radiusKm) setRadiusKm(currentLocationData.radiusKm);
+  }, [currentLocationData, userTouched]);
+
 
   // Clicking or dragging the pin on the real map - sets the real
   // coordinates immediately (for instant visual feedback) and reverse-
@@ -145,13 +133,14 @@ export default function LocationPage() {
   // and the coordinates actually saved always agree with where the pin
   // really is, not just whatever was last picked from a city list.
   const handleMapPick = async (lat: number, lng: number) => {
+    setUserTouched(true);
     setCoords({ lat, lng });
-    await applyIpFallback(lat, lng);
+    await applyPinnedLocation(lat, lng);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalLoc = searchQuery ? `${searchQuery.trim()}, ${selectedCity.split(',')[0]}` : selectedCity;
+    const finalLoc = selectedCity;
     const [cityPart, statePart] = selectedCity.split(',').map((s) => s.trim());
     dispatch(setLocationData({
       displayName: finalLoc,
@@ -169,6 +158,54 @@ export default function LocationPage() {
   const filteredLocalities = popularLocalities.filter((loc) =>
     loc.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  // Real place search (OpenStreetMap Nominatim, free, no key). The box used
+  // to filter only a hardcoded list of Bangalore/Mumbai/Delhi/Hyderabad
+  // localities, so any other town (e.g. Cuddalore) or a pincode found
+  // nothing. Debounced to respect Nominatim's 1 request/second policy.
+  const [placeResults, setPlaceResults] = useState<{ name: string; label: string; lat: number; lng: number }[]>([]);
+  const [placeLoading, setPlaceLoading] = useState(false);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 3) {
+      setPlaceResults([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      setPlaceLoading(true);
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=in&q=${encodeURIComponent(q)}`;
+        const rows: any[] = await fetch(url, { signal: ctrl.signal, headers: { 'Accept-Language': 'en' } }).then((r) => (r.ok ? r.json() : []));
+        setPlaceResults(
+          rows.map((r) => {
+            const a = r.address || {};
+            const place = a.suburb || a.neighbourhood || a.village || a.town || a.city || a.county || r.name || q;
+            const city = a.city || a.town || a.county || a.state_district || '';
+            const state = a.state || '';
+            const name = [place, place !== city ? city : '', state].filter(Boolean).join(', ');
+            return { name, label: r.display_name as string, lat: Number(r.lat), lng: Number(r.lon) };
+          }).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng)),
+        );
+      } catch {
+        /* aborted or offline */
+      } finally {
+        setPlaceLoading(false);
+      }
+    }, 700);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [searchQuery]);
+
+  const pickPlace = (p: { name: string; lat: number; lng: number }) => {
+    setUserTouched(true);
+    setSelectedCity(p.name);
+    setCoords({ lat: p.lat, lng: p.lng });
+    setSearchQuery('');
+    setPlaceResults([]);
+  };
 
   return (
     <MainLayout>
@@ -249,7 +286,7 @@ export default function LocationPage() {
                   max={50}
                   step={1}
                   value={radiusKm}
-                  onChange={(e) => setRadiusKm(Number(e.target.value))}
+                  onChange={(e) => { setUserTouched(true); setRadiusKm(Number(e.target.value)); }}
                   className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
                 />
                 <div className="flex justify-between text-[10px] text-slate-500 font-semibold">
@@ -280,12 +317,37 @@ export default function LocationPage() {
               </div>
 
               {/* Locality Quick Suggestions */}
-              {searchQuery && filteredLocalities.length > 0 && (
+              {searchQuery.trim().length >= 3 && (placeLoading || placeResults.length > 0) && (
+                <div className="bg-slate-50 p-2 rounded-2xl border border-slate-200 max-h-48 overflow-y-auto space-y-1">
+                  {placeLoading && placeResults.length === 0 && (
+                    <div className="p-2 text-xs text-slate-400 flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Searching places…
+                    </div>
+                  )}
+                  {placeResults.map((p) => (
+                    <div
+                      key={`${p.lat},${p.lng}`}
+                      onClick={() => pickPlace(p)}
+                      className="p-2 hover:bg-emerald-50 rounded-xl text-xs cursor-pointer flex items-start gap-2"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-700">{p.name}</div>
+                        <div className="text-[10px] text-slate-400 line-clamp-1">{p.label}</div>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="text-[9px] text-slate-400 px-2 pt-1">Search by OpenStreetMap</div>
+                </div>
+              )}
+
+              {searchQuery && placeResults.length === 0 && !placeLoading && filteredLocalities.length > 0 && (
                 <div className="bg-slate-50 p-2 rounded-2xl border border-slate-200 max-h-36 overflow-y-auto space-y-1">
                   {filteredLocalities.map((loc) => (
                     <div
                       key={loc}
                       onClick={() => {
+                        setUserTouched(true);
                         setSelectedCity(loc);
                         setSearchQuery('');
                         const cityGuess = loc.split(',').pop()?.trim();
@@ -311,7 +373,7 @@ export default function LocationPage() {
                       <button
                         key={city.name}
                         type="button"
-                        onClick={() => { setSelectedCity(city.name); setCoords({ lat: city.lat, lng: city.lng }); }}
+                        onClick={() => { setUserTouched(true); setSelectedCity(city.name); setCoords({ lat: city.lat, lng: city.lng }); }}
                         className={`p-3 rounded-xl border text-left text-xs font-semibold flex items-center justify-between transition-all ${
                           isSel
                             ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-bold ring-2 ring-emerald-500/20'

@@ -2,8 +2,13 @@
 
 import React from 'react';
 import { Sparkles, Globe } from 'lucide-react';
+import Link from 'next/link';
 import { useAppDispatch } from '@/redux/hooks';
 import { setActiveTab } from '@/redux/slices/navigationSlice';
+
+// Every footer link used to be a button that only switched an in-memory
+// tab, so none of them navigated anywhere.
+const linkClass = 'hover:text-emerald-600';
 
 export default function Footer() {
   const dispatch = useAppDispatch();
@@ -14,12 +19,13 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Col 1: Brand Info */}
           <div className="space-y-3">
-            <div
+            <Link
+              href="/"
               onClick={() => dispatch(setActiveTab('home'))}
               className="flex items-center gap-2 cursor-pointer"
             >
               <img src="/loopo.png" alt="Loopo" className="h-9 w-auto object-contain" />
-            </div>
+            </Link>
             <p className="text-xs text-slate-500 font-medium leading-relaxed max-w-xs">
               Loopo is the smartest way to buy, sell and discover pre-loved items in your city.
             </p>
@@ -29,10 +35,10 @@ export default function Footer() {
           <div className="space-y-2">
             <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wider">Company</h4>
             <ul className="space-y-1.5 text-xs text-slate-500 font-medium">
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">About Us</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">Careers</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">Blog</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">Contact Us</button></li>
+              <li><Link href="/info/about" className={linkClass}>About Us</Link></li>
+              <li><Link href="/info/careers" className={linkClass}>Careers</Link></li>
+              <li><Link href="/info/blog" className={linkClass}>Blog</Link></li>
+              <li><Link href="/contact-support" className={linkClass}>Contact Us</Link></li>
             </ul>
           </div>
 
@@ -40,10 +46,10 @@ export default function Footer() {
           <div className="space-y-2">
             <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wider">Support</h4>
             <ul className="space-y-1.5 text-xs text-slate-500 font-medium">
-              <li><button onClick={() => dispatch(setActiveTab('help'))} className="hover:text-emerald-600">Help Center</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('help'))} className="hover:text-emerald-600">Safety Tips</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('help'))} className="hover:text-emerald-600">Terms & Conditions</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('help'))} className="hover:text-emerald-600">Privacy Policy</button></li>
+              <li><Link href="/help" className={linkClass}>Help Center</Link></li>
+              <li><Link href="/safety" className={linkClass}>Safety Tips</Link></li>
+              <li><Link href="/info/terms" className={linkClass}>Terms & Conditions</Link></li>
+              <li><Link href="/info/privacy" className={linkClass}>Privacy Policy</Link></li>
             </ul>
           </div>
 
@@ -51,8 +57,8 @@ export default function Footer() {
           <div className="space-y-2">
             <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wider">For Business</h4>
             <ul className="space-y-1.5 text-xs text-slate-500 font-medium">
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">Advertise on Loopo</button></li>
-              <li><button onClick={() => dispatch(setActiveTab('home'))} className="hover:text-emerald-600">Partner with Us</button></li>
+              <li><Link href="/info/advertise" className={linkClass}>Advertise on Loopo</Link></li>
+              <li><Link href="/info/partner" className={linkClass}>Partner with Us</Link></li>
             </ul>
           </div>
         </div>

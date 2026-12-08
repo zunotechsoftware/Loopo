@@ -36,6 +36,19 @@ function saveLocation(loc: LocationData) {
   try { localStorage.setItem('loopo_location', JSON.stringify(loc)); } catch { /* ignore */ }
 }
 
+const DARK_MODE_KEY = 'loopo_dark_mode';
+
+export function loadDarkMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try { return localStorage.getItem(DARK_MODE_KEY) === '1'; } catch { return false; }
+}
+
+function saveDarkMode(on: boolean) {
+  if (typeof window === 'undefined') return;
+  try { localStorage.setItem(DARK_MODE_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  document.documentElement.classList.toggle('dark', on);
+}
+
 export interface ReportTarget {
   targetType: 'LISTING' | 'USER' | 'CHAT_MESSAGE' | 'REVIEW';
   targetId: string;
@@ -104,6 +117,11 @@ export const uiSlice = createSlice({
   reducers: {
     toggleDarkMode: (state) => {
       state.isDarkMode = !state.isDarkMode;
+      saveDarkMode(state.isDarkMode);
+    },
+    setDarkMode: (state, action: PayloadAction<boolean>) => {
+      state.isDarkMode = action.payload;
+      saveDarkMode(action.payload);
     },
     setOfferModalOpen: (state, action: PayloadAction<boolean>) => {
       state.isOfferModalOpen = action.payload;
@@ -161,6 +179,7 @@ export const uiSlice = createSlice({
 
 export const {
   toggleDarkMode,
+  setDarkMode,
   setOfferModalOpen,
   setSellModalOpen,
   setReportModalOpen,

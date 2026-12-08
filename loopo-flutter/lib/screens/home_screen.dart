@@ -267,171 +267,6 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _selectedIndex = index);
   }
 
-  void _showCategoryFilterModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.65,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Handle bar
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Filter by Category',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.appDark,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setState(() => _selectedFilterCategories.clear());
-                          setModalState(() {});
-                        },
-                        child: const Text(
-                          'Clear all',
-                          style: TextStyle(color: Colors.red, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Select one or multiple categories to set your search context:',
-                    style: TextStyle(color: Colors.black45, fontSize: 12),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: ListView.separated(
-                      itemCount:
-                          (_categories.isNotEmpty
-                                  ? _categories
-                                  : _staticCategories)
-                              .length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final catList = _categories.isNotEmpty
-                            ? _categories
-                            : _staticCategories;
-                        final cat = catList[index];
-                        final label =
-                            (cat['name'] ?? cat['label'] ?? 'Category')
-                                .toString();
-                        final IconData icon = cat['icon'] is IconData
-                            ? cat['icon']
-                            : _getIconData(
-                                (cat['icon'] ?? cat['name'])?.toString(),
-                              );
-                        final isSelected = _selectedFilterCategories.contains(
-                          label,
-                        );
-
-                        return CheckboxListTile(
-                          value: isSelected,
-                          activeColor: AppColors.appGreen,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          secondary: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: _categoryAccent(
-                                label,
-                              ).withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              icon,
-                              size: 20,
-                              color: _categoryAccent(label),
-                            ),
-                          ),
-                          title: Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
-                              color: isSelected
-                                  ? AppColors.appGreen
-                                  : AppColors.appDark,
-                            ),
-                          ),
-                          onChanged: (checked) {
-                            setState(() {
-                              if (checked == true) {
-                                if (!_selectedFilterCategories.contains(
-                                  label,
-                                )) {
-                                  _selectedFilterCategories.add(label);
-                                }
-                              } else {
-                                _selectedFilterCategories.remove(label);
-                              }
-                            });
-                            setModalState(() {});
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.appGreen,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: Text(
-                        'Apply Filters (${_selectedFilterCategories.length})',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   void _showLocationPickerModal() {
     showModalBottomSheet(
       context: context,
@@ -493,14 +328,24 @@ class _HomeScreenState extends State<HomeScreen>
                             .detectCurrentLocation();
                         if (mounted && context.mounted) {
                           setState(() => _isDetectingLocation = false);
+                          final source = _locationService.lastSource;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                _locationService.isRealGps
-                                    ? '📍 GPS Location: ${loc['city']}, ${loc['country']}'
-                                    : 'Location updated to ${loc['city']}, ${loc['country']}',
+                                source == 'gps'
+                                    ? '📍 GPS location: ${loc['city']}'
+                                    : source == 'ip'
+                                        ? 'Approximate location: ${loc['city']}. ${_locationService.lastError ?? ''}'
+                                        : (_locationService.lastError ?? 'Could not detect your location.'),
                               ),
-                              backgroundColor: AppColors.appGreen,
+                              backgroundColor: source == 'none' ? Colors.redAccent : AppColors.appGreen,
+                              action: source != 'gps' && _locationService.lastError != null
+                                  ? SnackBarAction(
+                                      label: 'Settings',
+                                      textColor: Colors.white,
+                                      onPressed: () => _locationService.openSettings(),
+                                    )
+                                  : null,
                             ),
                           );
                         }
@@ -901,7 +746,15 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                           const SizedBox(width: 10),
                           GestureDetector(
-                            onTap: _showCategoryFilterModal,
+                            // Opens the real search with the filter sheet
+                            // (category, price, condition, near me). The old
+                            // category-only sheet just closed on "Apply".
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SearchScreen(openFilters: true),
+                              ),
+                            ),
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
@@ -1221,9 +1074,11 @@ class _HomeScreenState extends State<HomeScreen>
             child: child,
           ),
         ),
+        // Was a fixed 175px height: with larger system font sizes the title,
+        // subtitle and button no longer fit and the text was clipped.
         child: Container(
           key: ValueKey(_activeBanner),
-          height: 175,
+          constraints: const BoxConstraints(minHeight: 175),
           width: double.infinity,
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1267,7 +1122,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                 child: Row(
                   children: [
                     Expanded(
@@ -1277,6 +1132,8 @@ class _HomeScreenState extends State<HomeScreen>
                         children: [
                           Text(
                             banner['title'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 20,
@@ -1287,13 +1144,24 @@ class _HomeScreenState extends State<HomeScreen>
                           const SizedBox(height: 6),
                           Text(
                             banner['subtitle'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.7),
+                              color: Colors.white.withValues(alpha: 0.85),
                               fontSize: 12,
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Container(
+                          GestureDetector(
+                            // "Get Started" used to do nothing.
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => _activeBanner == 0
+                                    ? const SellFlowScreen()
+                                    : const SearchScreen(),
+                              ),
+                            ),
+                            child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
                               vertical: 6,
@@ -1311,9 +1179,11 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ),
                           ),
+                          ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       width: 60,
                       height: 60,

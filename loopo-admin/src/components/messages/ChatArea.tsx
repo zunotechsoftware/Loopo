@@ -22,6 +22,7 @@ import SendIcon from '@mui/icons-material/Send';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import { chatService } from '@/services/chat.service';
 import { useChatSocket } from '@/hooks/useChatSocket';
+import { getRecipientUser } from '@/utils/chat';
 
 interface ChatAreaProps {
   conversation: any | null;
@@ -219,11 +220,6 @@ export default function ChatArea({ conversation, onConversationCreated }: ChatAr
       </Box>
     );
   }
-
-  const getRecipientUser = (conv: any) => {
-    const recipient = conv.participants?.length > 1 ? conv.participants[1].user : conv.participants?.[0]?.user;
-    return recipient || {};
-  };
 
   const recipient = getRecipientUser(conversation);
   const displayName = `${recipient.firstName || ''} ${recipient.lastName || ''}`.trim() || recipient.email || 'Unknown User';

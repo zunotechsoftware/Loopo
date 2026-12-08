@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { loginUserThunk, clearAuthError } from '@/redux/slices/authSlice';
@@ -12,8 +12,27 @@ import { ROUTES } from '@/routes/routes';
 
 function LoginContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const redirectPath = searchParams.get('redirect') || ROUTES.HOME;
+  // Read on the client only. useSearchParams() forced this whole page
+  // behind a <Suspense> boundary, so the server-rendered HTML was just a
+  // "Loading..." spinner until JavaScript finished loading.
+  const [redirectPath, setRedirectPath] = useState<string>(ROUTES.HOME);
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get('redirect');
+    // Only allow same-site relative paths (no open redirects).
+    // Browsers treat "/\evil.com" like "//evil.com", so reject backslashes
+    // and confirm the resolved URL stays on this origin.
+    if (r && r.startsWith('/') && !r.startsWith('//') && !r.includes('\\')) {
+      try {
+        if (new URL(r, window.location.origin).origin === window.location.origin) setRedirectPath(r);
+      } catch { /* ignore malformed */ }
+    }
+  }, []);
+
+  // Already logged in: don't show the login form again.
+  useEffect(() => {
+    if (isAuthenticated) router.replace(redirectPath);
+  }, [isAuthenticated, redirectPath, router]);
 
   const dispatch = useAppDispatch();
   const { loading, error } = useAppSelector((state) => state.auth);
@@ -177,9 +196,7 @@ function LoginContent() {
 export default function LoginPage() {
   return (
     <MainLayout>
-      <Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400"><Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" /> Loading...</div>}>
-        <LoginContent />
-      </Suspense>
+      <LoginContent />
     </MainLayout>
   );
 }

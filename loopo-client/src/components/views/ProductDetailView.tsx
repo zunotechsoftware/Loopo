@@ -17,6 +17,7 @@ import {
   Tag,
   ArrowLeft,
   Flag,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { setActiveTab } from '@/redux/slices/navigationSlice';
@@ -35,12 +36,14 @@ import { setActiveConversation } from '@/redux/slices/chatSlice';
 import ProductCard from '../ui/ProductCard';
 
 import { chatApi } from '@/services/chatApi';
+import { userIdFromToken } from '@/services/apiClient';
 
 export default function ProductDetailView() {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
-  const currentUserId = useAppSelector((state) => state.auth.user?.id);
+  const profileUserId = useAppSelector((state) => state.auth.user?.id);
+  const currentUserId = profileUserId || (isAuthenticated ? userIdFromToken() : undefined);
   const selectedProductId = useAppSelector((state) => state.navigation.selectedProductId);
   const products = useAppSelector((state) => state.products.items);
   const allProducts = products;
@@ -48,6 +51,7 @@ export default function ProductDetailView() {
   const pendingRatings = useAppSelector((state) => state.ratings.pendingRatings);
 
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Cheap, idempotent - lets the "Rate Seller" CTA below know whether a
   // real, server-issued eligibility exists for THIS buyer+seller+product
@@ -60,23 +64,49 @@ export default function ProductDetailView() {
   }, [isAuthenticated, dispatch]);
 
   const localProduct = products.find((p) => p?.id === selectedProductId);
-  const product = localProduct || products[0];
+  // Used to fall back to `products[0]` - so while the real listing was
+  // still loading (or if it failed to load) the page showed a completely
+  // different listing than the one that was clicked.
+  const product = localProduct;
 
   // Reuses the same thunk/normaliser the rest of the app already uses
   // (fetchProductsThunk's normaliseProduct) instead of a second, duplicate,
   // out-of-sync inline mapping that used to live here - that duplicate
   // never carried `status` at all, so there was no way for this page to
   // know a listing was sold.
+  // Always re-fetch, even when a copy is cached: a cached copy can predate
+  // the photo upload or lack the seller/category.
   useEffect(() => {
-    if (!localProduct && selectedProductId) {
-      setLoading(true);
-      dispatch(fetchProductByIdThunk(selectedProductId)).finally(() => setLoading(false));
-    }
-  }, [selectedProductId, localProduct, dispatch]);
+    if (!selectedProductId) return;
+    setLoading(!localProduct);
+    setLoadError(null);
+    dispatch(fetchProductByIdThunk(selectedProductId))
+      .unwrap()
+      .catch((err) => setLoadError(typeof err === 'string' ? err : 'This listing could not be found.'))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProductId, dispatch]);
 
   const isFavorite = favorites.includes(product?.id || '');
   const myAcceptedOffer = useAppSelector((state) => state.offers.myAcceptedOffers[product?.id || '']);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+
+  // Reset the gallery when navigating between listings.
+  useEffect(() => {
+    setActiveImageIndex(0);
+  }, [selectedProductId]);
+
+  if (loadError && !product) {
+    return (
+      <div className="p-12 text-center bg-white rounded-3xl border border-slate-100 space-y-3">
+        <h2 className="font-extrabold text-slate-900">Listing unavailable</h2>
+        <p className="text-xs text-slate-500">{loadError}</p>
+        <button onClick={() => router.push(ROUTES.HOME)} className="text-xs font-bold text-emerald-600 hover:underline">
+          Back to Home
+        </button>
+      </div>
+    );
+  }
 
   if (loading || !product) {
     return (
@@ -96,6 +126,7 @@ export default function ProductDetailView() {
   const formattedPrice = formatCurrency(priceNum);
 
   const handleStartChat = async () => {
+    if (isOwnListing) return;
     if (!isAuthenticated) {
       dispatch(setAuthModalOpen(true));
       dispatch(showToast('Please log in to chat with the seller'));
@@ -133,6 +164,7 @@ export default function ProductDetailView() {
   const isOwnListing = Boolean(currentUserId) && product.seller?.id === currentUserId;
 
   const handleMakeOffer = () => {
+    if (isOwnListing) return;
     if (isSold) {
       dispatch(showToast('This listing has already been sold and can no longer accept offers.'));
       return;
@@ -150,7 +182,10 @@ export default function ProductDetailView() {
       {/* Back Button & Breadcrumbs */}
       <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
         <button
-          onClick={() => dispatch(setActiveTab('home'))}
+          onClick={() => {
+            dispatch(setActiveTab('home'));
+            router.push(ROUTES.HOME);
+          }}
           className="hover:text-emerald-600 flex items-center gap-1"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -158,7 +193,10 @@ export default function ProductDetailView() {
         </button>
         <ChevronRight className="w-3 h-3 text-slate-300" />
         <span
-          onClick={() => dispatch(setActiveTab('categories'))}
+          onClick={() => {
+            dispatch(setActiveTab('categories'));
+            router.push(ROUTES.CATEGORIES);
+          }}
           className="hover:text-emerald-600 cursor-pointer"
         >
           {product.category}
@@ -167,17 +205,32 @@ export default function ProductDetailView() {
         <span className="text-slate-900 font-bold line-clamp-1">{product.title}</span>
       </div>
 
+      {isOwnListing && (product.status === 'PENDING' || product.status === 'REJECTED') && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold p-4 rounded-2xl">
+          {product.status === 'PENDING'
+            ? 'Awaiting review. Buyers will see this listing in search and categories once it is approved.'
+            : 'This listing was rejected and is not shown to buyers.'}
+        </div>
+      )}
+
       {/* Main Grid: Gallery Left, Details Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Image Gallery */}
         <div className="lg:col-span-6 space-y-3">
           {/* Main Large Image */}
           <div className="relative aspect-[4/3] rounded-3xl bg-slate-100 overflow-hidden border border-slate-100 shadow-sm">
-            <img
-              src={product.images[activeImageIndex] || product.images[0]}
-              alt={product.title}
-              className={`w-full h-full object-cover ${isSold ? 'grayscale-[40%] opacity-80' : ''}`}
-            />
+            {product.images[activeImageIndex] || product.images[0] ? (
+              <img
+                src={product.images[activeImageIndex] || product.images[0]}
+                alt={product.title}
+                className={`w-full h-full object-cover ${isSold ? 'grayscale-[40%] opacity-80' : ''}`}
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-400">
+                <ImageIcon className="w-10 h-10" />
+                <span className="text-xs font-bold">No photos</span>
+              </div>
+            )}
             {isSold && (
               <div className="absolute top-4 left-4 bg-slate-900/90 backdrop-blur-sm text-white text-xs font-extrabold px-4 py-1.5 rounded-full tracking-wide">
                 SOLD
@@ -235,7 +288,7 @@ export default function ProductDetailView() {
                   <Share2 className="w-5 h-5" />
                 </button>
 
-                <button
+                {!isOwnListing && <button
                   onClick={() => {
                     if (!isAuthenticated) {
                       dispatch(setAuthModalOpen(true));
@@ -248,7 +301,7 @@ export default function ProductDetailView() {
                   title="Report Listing"
                 >
                   <Flag className="w-5 h-5" />
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -336,7 +389,15 @@ export default function ProductDetailView() {
               </div>
             </div>
 
-            {(() => {
+            {/* A seller can't rate themselves - show a link to edit instead. */}
+            {isOwnListing ? (
+              <Link
+                href={ROUTES.LISTING_EDIT(product.id)}
+                className="text-xs font-bold text-emerald-600 hover:underline"
+              >
+                Edit listing
+              </Link>
+            ) : (() => {
               const pendingMatch = pendingRatings.find(
                 (p) => p.sellerId === product.seller.id && p.productId === product.id,
               );
@@ -398,6 +459,14 @@ export default function ProductDetailView() {
               up front instead of after a failed request. Both are hidden
               entirely on your own listing - you can't chat with or offer
               on yourself. */}
+          {isOwnListing && (
+            <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 text-xs font-semibold text-slate-600 flex items-center justify-between gap-3">
+              <span>This is your listing. Buyers can chat with you and make offers here.</span>
+              <Link href={ROUTES.MY_LISTINGS} className="text-emerald-600 font-bold hover:underline shrink-0">
+                My Listings
+              </Link>
+            </div>
+          )}
           {!isOwnListing && (
             <div className="grid grid-cols-2 gap-3 pt-2">
               <button

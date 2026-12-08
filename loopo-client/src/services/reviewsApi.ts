@@ -109,16 +109,14 @@ export const reviewsApi = {
     return apiClient.post('/reviews/photos/upload-url', { fileName, fileType });
   },
 
-  /** Uploads a review photo straight to S3/MinIO (bypassing apiClient - a
-   * different origin, no Bearer token) and returns the {fileUrl, fileKey}
-   * pair to include inline in the review submission payload. */
+  /** Uploads a review photo through the API (POST /reviews/photos/upload)
+   * and returns the {fileUrl, fileKey} pair to include in the review. */
   async uploadReviewPhoto(file: File): Promise<ReviewPhotoInput | null> {
-    const upRes = await this.getPhotoUploadUrl(file.name, file.type);
-    if (!upRes.success || !upRes.data) return null;
-    const { uploadUrl, fileKey, fileUrl } = upRes.data;
-    const putRes = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
-    if (!putRes.ok) return null;
-    return { fileUrl, fileKey };
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await apiClient.upload<{ fileUrl: string; fileKey: string }>('/reviews/photos/upload', form);
+    if (!res.success || !res.data?.fileUrl) return null;
+    return { fileUrl: res.data.fileUrl, fileKey: res.data.fileKey };
   },
 
   async submitSellerReview(payload: CreateSellerReviewPayload): Promise<ApiResponse<Review>> {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../config/api_config.dart';
 import 'auth_session.dart';
 
@@ -105,4 +106,36 @@ class ApiClient {
 
   static Future<http.Response> delete(Uri uri, {Map<String, String>? headers}) =>
       _send(uri, (h) => http.delete(uri, headers: {...h, ...?headers}));
+
+  /// Multipart file upload through our own API (with the same 401 ->
+  /// refresh -> retry handling). Used instead of PUTting straight to an S3
+  /// presigned URL, which fails whenever the storage host isn't reachable
+  /// from the device (e.g. a localhost MinIO endpoint) and always fails from
+  /// the web build without a bucket CORS rule.
+  static Future<http.Response> multipart(
+    Uri uri, {
+    required String fileField,
+    required List<int> bytes,
+    required String fileName,
+    required String mimeType,
+    Map<String, String> fields = const {},
+    Duration timeout = const Duration(seconds: 60),
+  }) {
+    Future<http.Response> send(Map<String, String> h) async {
+      final req = http.MultipartRequest('POST', uri);
+      // Let the request set its own multipart Content-Type with boundary.
+      req.headers.addAll({...h}..remove('Content-Type'));
+      req.fields.addAll(fields);
+      req.files.add(http.MultipartFile.fromBytes(
+        fileField,
+        bytes,
+        filename: fileName,
+        contentType: MediaType.parse(mimeType),
+      ));
+      final streamed = await req.send().timeout(timeout);
+      return http.Response.fromStream(streamed);
+    }
+
+    return _send(uri, send);
+  }
 }

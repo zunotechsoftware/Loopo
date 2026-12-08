@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppBar, Toolbar, IconButton, Typography, Avatar,
   Menu, MenuItem, Box, Divider, ListItemIcon, Badge,
-  List, ListItemButton, ListItemText, Button,
+  List, ListItemButton, ListItemText, Button, Popover, TextField,
+  Dialog, DialogContent, InputAdornment, Tooltip,
 } from '@mui/material';
+import FullscreenExit from '@mui/icons-material/FullscreenExit';
+import {
+  useDateRange, DATE_PRESETS, rangeForPreset, formatRange,
+} from '@/providers/DateRangeProvider';
 import MenuIcon from '@mui/icons-material/Menu';
 import Logout from '@mui/icons-material/Logout';
 import AccountCircle from '@mui/icons-material/AccountCircle';
@@ -34,9 +39,112 @@ const PAGE_LABELS: Record<string, string> = {
   notifications: 'Notifications',
   roles: 'Roles & Permissions',
   settings: 'Settings',
+  sellers: 'Sellers',
+  kyc: 'KYC Verification',
+  listings: 'Listings',
+  add: 'Add',
+  bulk: 'Bulk Upload',
+  brands: 'Brands',
+  messages: 'Messages',
+  support: 'Support Tickets',
+  complaints: 'Complaints',
+  banners: 'Banners',
+  ads: 'Advertisements',
+  coupons: 'Coupons',
+  'email-templates': 'Email Templates',
+  cms: 'CMS Pages',
+  blog: 'Blog',
+  audit: 'Audit Logs',
+  subscriptions: 'Subscriptions',
+};
+
+// Pages reachable from the global search box.
+const SEARCHABLE_PAGES: { label: string; path: string }[] = [
+  { label: 'Dashboard', path: '/dashboard' },
+  { label: 'Users', path: '/users' },
+  { label: 'Sellers', path: '/sellers' },
+  { label: 'KYC Verification', path: '/kyc' },
+  { label: 'All Listings', path: '/listings' },
+  { label: 'Add Listing', path: '/listings/add' },
+  { label: 'Pending Approval', path: '/listings?status=PENDING' },
+  { label: 'Bulk Upload', path: '/listings/bulk' },
+  { label: 'Categories', path: '/categories' },
+  { label: 'Brands', path: '/brands' },
+  { label: 'Payments', path: '/payments' },
+  { label: 'Messages', path: '/messages' },
+  { label: 'Support Tickets', path: '/support' },
+  { label: 'Reviews', path: '/reviews' },
+  { label: 'Complaints', path: '/complaints' },
+  { label: 'Reports', path: '/reports' },
+  { label: 'Banners', path: '/banners' },
+  { label: 'Advertisements', path: '/ads' },
+  { label: 'Coupons', path: '/coupons' },
+  { label: 'Email Templates', path: '/email-templates' },
+  { label: 'Notifications', path: '/notifications' },
+  { label: 'CMS Pages', path: '/cms' },
+  { label: 'Blog', path: '/blog' },
+  { label: 'System Settings', path: '/settings' },
+  { label: 'Roles & Permissions', path: '/roles' },
+  { label: 'Audit Logs', path: '/audit' },
+];
+
+const toInputDate = (d: Date) => {
+  const off = d.getTimezoneOffset();
+  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
 };
 
 export default function Header({ drawerWidth, handleDrawerToggle }: HeaderProps) {
+  const { range, setRange } = useDateRange();
+  const [dateAnchor, setDateAnchor] = useState<null | HTMLElement>(null);
+  const [customStart, setCustomStart] = useState(toInputDate(range.start));
+  const [customEnd, setCustomEnd] = useState(toInputDate(range.end));
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    // Ctrl/Cmd+K opens search.
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+
+  const pageMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? SEARCHABLE_PAGES.filter((p) => p.label.toLowerCase().includes(q)).slice(0, 6) : SEARCHABLE_PAGES.slice(0, 6);
+  }, [query]);
+
+  const goSearch = (path: string) => {
+    setSearchOpen(false);
+    setQuery('');
+    router.push(path);
+  };
+
+  const applyCustomRange = () => {
+    const start = new Date(customStart);
+    const end = new Date(customEnd);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return;
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+    setRange({ start, end, preset: 'custom' });
+    setDateAnchor(null);
+  };
+
   const { user, logout } = useAuth();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [notifAnchorEl, setNotifAnchorEl] = useState<null | HTMLElement>(null);
@@ -92,21 +200,111 @@ export default function Header({ drawerWidth, handleDrawerToggle }: HeaderProps)
 
         {/* Right Actions */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          {/* Date Picker Placeholder */}
-          <Box sx={{ 
-            display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, 
-            border: '1px solid #e2e8f0', borderRadius: 2, px: 2, py: 1,
-            cursor: 'pointer', '&:hover': { bgcolor: '#f8fafc' }
-          }}>
+          {/* Date range picker (drives dashboard/analytics figures) */}
+          <Box
+            onClick={(e) => {
+              setCustomStart(toInputDate(range.start));
+              setCustomEnd(toInputDate(range.end));
+              setDateAnchor(e.currentTarget);
+            }}
+            sx={{
+              display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1,
+              border: '1px solid #e2e8f0', borderRadius: 2, px: 2, py: 1,
+              cursor: 'pointer', '&:hover': { bgcolor: '#f8fafc' }
+            }}
+          >
             <Typography variant="body2" sx={{ color: '#475569', fontWeight: 500 }}>
-              May 12, 2024 - May 18, 2024
+              {formatRange(range)}
             </Typography>
             <CalendarToday sx={{ fontSize: 18, color: '#64748b' }} />
           </Box>
+          <Popover
+            open={Boolean(dateAnchor)}
+            anchorEl={dateAnchor}
+            onClose={() => setDateAnchor(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            slotProps={{ paper: { sx: { mt: 1, p: 2, width: 300, borderRadius: 2 } } }}
+          >
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Date range</Typography>
+            <List dense sx={{ py: 0 }}>
+              {DATE_PRESETS.map((p) => (
+                <ListItemButton
+                  key={p.key}
+                  selected={range.preset === p.key}
+                  onClick={() => { setRange(rangeForPreset(p.key)); setDateAnchor(null); }}
+                  sx={{ borderRadius: 1 }}
+                >
+                  <ListItemText primary={p.label} />
+                </ListItemButton>
+              ))}
+            </List>
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="caption" sx={{ fontWeight: 600, color: '#64748b' }}>Custom range</Typography>
+            <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+              <TextField
+                type="date" size="small" label="From" value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: customEnd } }}
+              />
+              <TextField
+                type="date" size="small" label="To" value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: customStart, max: toInputDate(new Date()) } }}
+              />
+            </Box>
+            <Button
+              fullWidth variant="contained" size="small" sx={{ mt: 1.5, textTransform: 'none' }}
+              disabled={!customStart || !customEnd || customStart > customEnd}
+              onClick={applyCustomRange}
+            >
+              Apply
+            </Button>
+          </Popover>
 
-          <IconButton color="inherit" size="small" sx={{ ml: 1, color: '#64748b' }}>
-            <Search fontSize="small" />
-          </IconButton>
+          <Tooltip title="Search (Ctrl+K)">
+            <IconButton color="inherit" size="small" sx={{ ml: 1, color: '#64748b' }} onClick={() => setSearchOpen(true)}>
+              <Search fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} fullWidth maxWidth="sm">
+            <DialogContent sx={{ p: 2 }}>
+              <TextField
+                autoFocus fullWidth size="small" placeholder="Search users, listings, or pages…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && query.trim()) goSearch(`/users?search=${encodeURIComponent(query.trim())}`);
+                }}
+                slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }}
+              />
+              <List dense sx={{ mt: 1 }}>
+                {query.trim() && (
+                  <>
+                    <ListItemButton onClick={() => goSearch(`/users?search=${encodeURIComponent(query.trim())}`)}>
+                      <ListItemText primary={`Search users for "${query.trim()}"`} />
+                    </ListItemButton>
+                    <ListItemButton onClick={() => goSearch(`/sellers?search=${encodeURIComponent(query.trim())}`)}>
+                      <ListItemText primary={`Search sellers for "${query.trim()}"`} />
+                    </ListItemButton>
+                    <ListItemButton onClick={() => goSearch(`/listings?search=${encodeURIComponent(query.trim())}`)}>
+                      <ListItemText primary={`Search listings for "${query.trim()}"`} />
+                    </ListItemButton>
+                    <Divider sx={{ my: 0.5 }} />
+                  </>
+                )}
+                <Typography variant="caption" sx={{ px: 2, color: '#94a3b8', fontWeight: 600 }}>Pages</Typography>
+                {pageMatches.map((p) => (
+                  <ListItemButton key={p.path} onClick={() => goSearch(p.path)}>
+                    <ListItemText primary={p.label} secondary={p.path} />
+                  </ListItemButton>
+                ))}
+                {pageMatches.length === 0 && (
+                  <Typography variant="body2" sx={{ px: 2, py: 1, color: 'text.secondary' }}>No matching pages</Typography>
+                )}
+              </List>
+            </DialogContent>
+          </Dialog>
 
           <IconButton
             color="inherit"
@@ -185,9 +383,11 @@ export default function Header({ drawerWidth, handleDrawerToggle }: HeaderProps)
             </MenuItem>
           </Menu>
 
-          <IconButton color="inherit" size="small" sx={{ color: '#64748b' }}>
-            <Fullscreen fontSize="small" />
-          </IconButton>
+          <Tooltip title={isFullscreen ? 'Exit full screen' : 'Full screen'}>
+            <IconButton color="inherit" size="small" sx={{ color: '#64748b' }} onClick={toggleFullscreen}>
+              {isFullscreen ? <FullscreenExit fontSize="small" /> : <Fullscreen fontSize="small" />}
+            </IconButton>
+          </Tooltip>
 
           {/* User Avatar & Menu */}
           <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small" sx={{ ml: 0.5 }}>

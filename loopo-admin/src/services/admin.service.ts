@@ -30,6 +30,8 @@ export const sellersService = {
   verify: (id: string) => api.patch(`/admin/sellers/${id}/verify`),
   suspend: (id: string) => api.patch(`/admin/sellers/${id}/suspend`),
   approveKyc: (id: string) => api.patch(`/admin/sellers/${id}/approve-kyc`),
+  create: (data: Record<string, unknown>) => api.post('/admin/sellers', data),
+  update: (id: string, data: Record<string, unknown>) => api.patch(`/admin/sellers/${id}`, data),
 };
 
 // --- Products Service ---
@@ -169,7 +171,8 @@ export const settingsService = {
 // --- Audit Logs Service ---
 export const auditLogsService = {
   getAll: (params?: Record<string, unknown>) => api.get('/admin/audit-logs', { params }),
-  export: () => api.get('/admin/audit-logs/export', { responseType: 'blob' }),
+  export: (params?: { userId?: string; action?: string; entity?: string }) =>
+    api.get('/admin/audit-logs/export', { params, responseType: 'blob' }),
 };
 
 // --- Roles & Permissions Service ---
@@ -266,4 +269,13 @@ export const complaintsService = {
     api.post(`/admin/complaints/${id}/escalate`, data),
 };
 
+
+
+// --- CMS pages (also used for blog posts: slug prefix "blog-") ---
+export const cmsService = {
+  getAll: () => api.get('/admin/pages'),
+  create: (data: Record<string, unknown>) => api.post('/admin/pages', data),
+  update: (id: string, data: Record<string, unknown>) => api.put(`/admin/pages/${id}`, data),
+  delete: (id: string) => api.delete(`/admin/pages/${id}`),
+};
 

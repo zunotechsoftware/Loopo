@@ -66,6 +66,26 @@ export default function MessagesView() {
     dispatch(fetchPendingRatingsThunk());
   }, [dispatch]);
 
+  // Compute total unread counts for Buying & Selling
+  const buyingUnread = conversations
+    .filter((c) => c.type === 'buying')
+    .reduce((acc, c) => acc + c.unreadCount, 0);
+
+  const sellingUnread = conversations
+    .filter((c) => c.type === 'selling')
+    .reduce((acc, c) => acc + c.unreadCount, 0);
+
+  // Filter conversations according to selected tab
+  const filteredConversations = conversations.filter((c) => {
+    if (chatFilterTab === 'all') return true;
+    return c.type === chatFilterTab;
+  });
+
+  const activeConv =
+    conversations.find((c) => c.id === activeConversationId) ||
+    filteredConversations[0] ||
+    conversations[0];
+
   // Real-time: messages/conversation updates arrive over the same
   // Socket.IO gateway already used by loopo-admin - joining a
   // conversation's room (below) is what makes the backend start pushing
@@ -90,48 +110,30 @@ export default function MessagesView() {
     },
   });
 
-  // Join the active conversation's room (so we receive its live events and
-  // the backend marks its messages read/delivered for us), load its full
-  // history the first time it's opened, and leave the room when switching
-  // away or unmounting.
+  // The conversation actually on screen - this can differ from
+  // activeConversationId (which may be empty or stale), and it only exists
+  // once the conversation list has loaded.
+  const openConversationId = activeConv?.id;
+
+  // Load the full history every time a conversation is opened (and again on
+  // reconnect, to pick up anything missed). Deliberately not gated on the
+  // socket: history is a plain REST call and must show even if it's down.
   useEffect(() => {
-    // Also re-run once the socket finishes connecting: joining before it's
-    // connected is a silent no-op (see joinConversation), and the initial
-    // connection is asynchronous - without this, whichever conversation
-    // was already active before the socket connected never actually gets
-    // joined, so it never receives live events until switched away from
-    // and back to.
-    if (!activeConversationId || !isConnected) return;
-    joinConversation(activeConversationId);
-    const conv = conversations.find((c) => c.id === activeConversationId);
-    if (conv && !conv.messagesLoaded) {
-      dispatch(fetchMessagesThunk(activeConversationId));
+    if (openConversationId) {
+      dispatch(fetchMessagesThunk(openConversationId));
     }
+  }, [openConversationId, isConnected, dispatch]);
+
+  // Join the open conversation's room for live events (which also marks its
+  // messages read), and leave it when switching away or unmounting. Joining
+  // before the socket connects is a silent no-op, hence isConnected.
+  useEffect(() => {
+    if (!openConversationId || !isConnected) return;
+    joinConversation(openConversationId);
     return () => {
-      leaveConversation(activeConversationId);
+      leaveConversation(openConversationId);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConversationId, isConnected]);
-
-  // Compute total unread counts for Buying & Selling
-  const buyingUnread = conversations
-    .filter((c) => c.type === 'buying')
-    .reduce((acc, c) => acc + c.unreadCount, 0);
-
-  const sellingUnread = conversations
-    .filter((c) => c.type === 'selling')
-    .reduce((acc, c) => acc + c.unreadCount, 0);
-
-  // Filter conversations according to selected tab
-  const filteredConversations = conversations.filter((c) => {
-    if (chatFilterTab === 'all') return true;
-    return c.type === chatFilterTab;
-  });
-
-  const activeConv =
-    conversations.find((c) => c.id === activeConversationId) ||
-    filteredConversations[0] ||
-    conversations[0];
+  }, [openConversationId, isConnected, joinConversation, leaveConversation]);
 
   const [textInput, setTextInput] = useState('');
 

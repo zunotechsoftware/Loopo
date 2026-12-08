@@ -39,6 +39,39 @@ export class UserNotificationsService {
     return notification;
   }
 
+  /** One unread notification per conversation (a new message refreshes it
+   * rather than stacking up), and none while the recipient has that
+   * conversation open. */
+  async notifyChatMessage(userId: string, chat: { senderId: string; conversationId: string; content?: string }) {
+    if (await this.socketEmitter.isUserInRoom(userId, `conversation:${chat.conversationId}`)) return;
+
+    const sender = await this.prisma.user.findUnique({
+      where: { id: chat.senderId },
+      select: { firstName: true, lastName: true },
+    });
+    const name = `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || 'a user';
+    const payload: NotifyPayload = {
+      type: 'NEW_CHAT_MESSAGE',
+      title: `New message from ${name}`,
+      message: (chat.content || 'Sent an attachment').slice(0, 140),
+      link: `/chats/${chat.conversationId}`,
+      metadata: { conversationId: chat.conversationId },
+    };
+
+    const unread = await this.prisma.userNotification.findFirst({
+      where: { userId, type: payload.type, link: payload.link, isRead: false },
+    });
+    if (!unread) {
+      await this.notifyUser(userId, payload);
+      return;
+    }
+    const updated = await this.prisma.userNotification.update({
+      where: { id: unread.id },
+      data: { title: payload.title, message: payload.message, createdAt: new Date() },
+    });
+    this.socketEmitter.emitToUser(userId, 'notification:new', updated);
+  }
+
   /** Bulk fan-out for admin broadcasts and role-wide pings (e.g. "notify
    * every admin a listing needs review"). Uses createMany for the DB write
    * since audiences can be large, then emits individually so every

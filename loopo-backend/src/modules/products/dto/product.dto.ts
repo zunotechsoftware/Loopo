@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsIn,
   ArrayMaxSize,
   ArrayMinSize,
   IsBoolean,
@@ -97,6 +98,11 @@ export class CreateProductDto {
   @IsUUID()
   subcategoryId?: string;
 
+  @ApiPropertyOptional({ description: 'Brand UUID' })
+  @IsOptional()
+  @IsUUID()
+  brandId?: string;
+
   @ApiProperty({ description: 'Product condition status', enum: ProductCondition, example: 'LIKE_NEW' })
   @IsNotEmpty()
   @IsEnum(ProductCondition)
@@ -143,6 +149,19 @@ export class CreateProductDto {
  * several at once requires a completed, approved KYC verification. Capped
  * at 50 per request as a reasonable abuse/accidental-overload guard, not
  * something explicitly specified. */
+/** POST /admin/products - an admin creating a listing on behalf of a seller. */
+export class AdminCreateProductDto extends CreateProductDto {
+  @ApiProperty({ description: 'User id of the seller who will own the listing' })
+  @IsNotEmpty()
+  @IsUUID()
+  sellerId: string;
+
+  @ApiPropertyOptional({ enum: ['DRAFT', 'PENDING', 'APPROVED'], default: 'APPROVED' })
+  @IsOptional()
+  @IsIn(['DRAFT', 'PENDING', 'APPROVED'])
+  status?: 'DRAFT' | 'PENDING' | 'APPROVED';
+}
+
 export class CreateBulkProductsDto {
   @ApiProperty({ description: 'Listings to create in one bulk request (KYC-verified sellers only)', type: [CreateProductDto] })
   @IsNotEmpty()

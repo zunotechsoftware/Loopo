@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Box } from '@mui/material';
 import Header from './Header';
 import Sidebar from './Sidebar';
+import { DateRangeProvider } from '@/providers/DateRangeProvider';
 
 const drawerWidth = 240;
 
@@ -15,6 +16,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
+    <DateRangeProvider>
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#f8fafc' }}>
       <Header drawerWidth={drawerWidth} handleDrawerToggle={handleDrawerToggle} />
       
@@ -36,5 +38,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         {children}
       </Box>
     </Box>
+    </DateRangeProvider>
   );
 }

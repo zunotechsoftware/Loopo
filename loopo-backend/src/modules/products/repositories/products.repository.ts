@@ -268,6 +268,14 @@ export class ProductsRepository {
     });
   }
 
+  async activeUserExists(id: string): Promise<boolean> {
+    return (await this.prisma.user.count({ where: { id, deletedAt: null } })) > 0;
+  }
+
+  async activeBrandExists(id: string): Promise<boolean> {
+    return (await this.prisma.brand.count({ where: { id, deletedAt: null } })) > 0;
+  }
+
   async updateImage(id: string, data: Prisma.ProductImageUncheckedUpdateInput) {
     return this.prisma.productImage.update({
       where: { id },

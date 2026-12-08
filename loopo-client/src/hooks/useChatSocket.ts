@@ -28,18 +28,28 @@ export const useChatSocket = (options?: ChatSocketOptions) => {
   }, [options]);
 
   useEffect(() => {
-    const token = getAuthToken();
-    if (!token) return;
+    if (!getAuthToken()) return;
 
     const socketInstance = io(SOCKET_URL, {
-      auth: { token: `Bearer ${token}` },
+      // Read the token on every (re)connect - it expires every 15 minutes.
+      auth: (cb) => cb({ token: `Bearer ${getAuthToken()}` }),
       transports: ['websocket'],
     });
 
     socketRef.current = socketInstance;
 
+    let retries = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     socketInstance.on('connect', () => setIsConnected(true));
-    socketInstance.on('disconnect', () => setIsConnected(false));
+    socketInstance.on('disconnect', (reason) => {
+      setIsConnected(false);
+      // socket.io never auto-reconnects when the server drops the client
+      // (e.g. an expired token); retry once REST has had time to refresh it.
+      if (reason === 'io server disconnect' && retries < 3) {
+        retries += 1;
+        retryTimer = setTimeout(() => socketInstance.connect(), 3000);
+      }
+    });
 
     socketInstance.on('conversation_updated', (data) => optionsRef.current?.onConversationUpdated?.(data));
     socketInstance.on('receive_message', (data) => optionsRef.current?.onReceiveMessage?.(data));
@@ -50,6 +60,7 @@ export const useChatSocket = (options?: ChatSocketOptions) => {
     socketInstance.on('message_deleted', (data) => optionsRef.current?.onMessageDeleted?.(data));
 
     return () => {
+      clearTimeout(retryTimer);
       socketInstance.disconnect();
     };
   }, []);

@@ -16,19 +16,41 @@ const CATEGORY_FIELDS: { key: keyof RatingInput; label: string }[] = [
 
 const MAX_PHOTOS = 6;
 
-function StarPicker({ value, onChange, size = 'w-8 h-8' }: { value: number; onChange: (v: number) => void; size?: string }) {
+const RATING_LABELS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
+
+/** Star selector. Previously clicking the currently-selected star reset the
+ * rating to 0 (a hidden toggle), with no hover preview and no label, so
+ * picking a rating often looked like it hadn't worked. Clicking a star now
+ * always sets that rating; hovering previews it. */
+function StarPicker({
+  value,
+  onChange,
+  size = 'w-8 h-8',
+  showLabel = false,
+}: { value: number; onChange: (v: number) => void; size?: string; showLabel?: boolean }) {
+  const [hover, setHover] = useState(0);
+  const shown = hover || value;
   return (
-    <div className="flex items-center gap-1.5">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <button
-          key={star}
-          type="button"
-          onClick={() => onChange(star === value ? 0 : star)}
-          className="transition-transform hover:scale-110"
-        >
-          <Star className={`${size} ${star <= value ? 'text-amber-400 fill-amber-400' : 'text-slate-200'}`} />
-        </button>
-      ))}
+    <div className="flex flex-col items-center gap-1">
+      <div className="flex items-center gap-1.5" onMouseLeave={() => setHover(0)} role="radiogroup">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <button
+            key={star}
+            type="button"
+            role="radio"
+            aria-checked={value === star}
+            aria-label={`${star} star${star > 1 ? 's' : ''}`}
+            onClick={() => onChange(star)}
+            onMouseEnter={() => setHover(star)}
+            className="transition-transform hover:scale-110"
+          >
+            <Star className={`${size} ${star <= shown ? 'text-amber-400 fill-amber-400' : 'text-slate-200'}`} />
+          </button>
+        ))}
+      </div>
+      {showLabel && (
+        <span className="text-xs font-bold text-amber-600 h-4">{RATING_LABELS[shown] || 'Tap a star to rate'}</span>
+      )}
     </div>
   );
 }
@@ -170,7 +192,7 @@ export default function ReviewModal() {
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Overall Rating
             </span>
-            <StarPicker value={overall} onChange={setOverall} />
+            <StarPicker value={overall} onChange={(v) => { setOverall(v); setError(null); }} showLabel />
           </div>
 
           <div className="space-y-2.5 bg-slate-50 rounded-2xl p-3.5">

@@ -15,6 +15,17 @@ export function getAuthToken(): string | null {
   return localStorage.getItem('loopo_access_token');
 }
 
+/** The `sub` (user id) claim of an access token. */
+export function userIdFromToken(token: string | null = getAuthToken()): string | undefined {
+  if (!token) return undefined;
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload?.sub === 'string' ? payload.sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function setAuthToken(token: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem('loopo_access_token', token);
@@ -86,20 +97,24 @@ async function refreshAccessToken(): Promise<string | null> {
 
 export async function apiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs = 10000,
 ): Promise<ApiResponse<T>> {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${cleanEndpoint}`;
 
   const doFetch = async (bearerToken: string | null) => {
+    // Multipart uploads must let the browser set Content-Type (with the
+    // boundary) itself.
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(options.headers as Record<string, string>),
     };
     if (bearerToken) headers['Authorization'] = `Bearer ${bearerToken}`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, { ...options, headers, signal: controller.signal });
       return response;
@@ -181,4 +196,7 @@ export const apiClient = {
     }),
   delete: <T>(endpoint: string, options?: RequestInit) =>
     apiRequest<T>(endpoint, { ...options, method: 'DELETE' }),
+  /** Multipart upload through the API (60s timeout for slow connections). */
+  upload: <T>(endpoint: string, form: FormData) =>
+    apiRequest<T>(endpoint, { method: 'POST', body: form }, 60000),
 };

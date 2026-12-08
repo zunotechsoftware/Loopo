@@ -48,7 +48,7 @@ export default function LoginPage() {
         setError("This account doesn't have access to the admin portal.");
         return;
       }
-      login(response.accessToken, response.user);
+      login(response.accessToken, response.user, response.refreshToken);
       router.push('/dashboard');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Login failed. Please check your credentials.');

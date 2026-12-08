@@ -42,18 +42,6 @@ export interface ComplaintRow {
   updatedAt: string;
 }
 
-const INITIAL_MOCK_COMPLAINTS: ComplaintRow[] = [
-  { id: '1', complaintId: '#CMP-0001248', userName: 'Rahul Sharma', userEmail: 'rahul.sharma@email.com', userPhone: '+91 98765 43210', vendorName: 'TechZone Electronics', subjectTitle: 'Item not as described', subjectDescription: 'The product I received is completely different from what was shown in the listing pictures.', category: 'Orders', priority: 'High', status: 'Open', channel: 'Email', createdAt: '12 May 2024\n10:31 AM', updatedAt: '12 May 2024\n10:31 AM' },
-  { id: '2', complaintId: '#CMP-0001247', userName: 'Priya Patel', userEmail: 'priya.patel@email.com', userPhone: '+91 91234 56789', vendorName: 'UrbanStyle Fashion', subjectTitle: 'Payment issue', subjectDescription: 'Payment was deducted from my bank account but order status is still showing Pending.', category: 'Payments', priority: 'High', status: 'In Progress', channel: 'Chat', createdAt: '12 May 2024\n09:15 AM', updatedAt: '12 May 2024\n11:20 AM' },
-  { id: '3', complaintId: '#CMP-0001246', userName: 'Amit Kumar', userEmail: 'amit.kumar@email.com', userPhone: '+91 88776 65544', vendorName: 'ElectroWorld Hub', subjectTitle: 'Refund not received', subjectDescription: 'I requested a refund but have not received it after 7 business days.', category: 'Refunds', priority: 'Medium', status: 'In Progress', channel: 'Web', createdAt: '11 May 2024\n08:45 PM', updatedAt: '11 May 2024\n09:50 PM' },
-  { id: '4', complaintId: '#CMP-0001245', userName: 'Sneha Reddy', userEmail: 'sneha.reddy@email.com', userPhone: '+91 99887 76655', vendorName: 'MobileHub Store', subjectTitle: 'Unable to upload images', subjectDescription: 'I am unable to upload supporting images when disputing an item condition.', category: 'Technical', priority: 'Medium', status: 'Open', channel: 'Email', createdAt: '11 May 2024\n06:20 PM', updatedAt: '11 May 2024\n06:20 PM' },
-  { id: '5', complaintId: '#CMP-0001244', userName: 'Vikram Singh', userEmail: 'vikram.singh@email.com', userPhone: '+91 97654 32109', vendorName: 'Loopo Official', subjectTitle: 'Account verification issue', subjectDescription: 'My account is under review for more than 5 days.', category: 'Account', priority: 'Low', status: 'Resolved', channel: 'Phone', createdAt: '10 May 2024\n04:30 PM', updatedAt: '11 May 2024\n10:15 AM' },
-  { id: '6', complaintId: '#CMP-0001243', userName: 'Neha Verma', userEmail: 'neha.verma@email.com', userPhone: '+91 96543 21098', vendorName: 'Loopo Official', subjectTitle: 'Login problems', subjectDescription: "I can't login to my account on mobile app after password reset.", category: 'Technical', priority: 'High', status: 'Resolved', channel: 'Chat', createdAt: '10 May 2024\n02:30 PM', updatedAt: '10 May 2024\n05:40 PM' },
-  { id: '7', complaintId: '#CMP-0001242', userName: 'Arjun Mehta', userEmail: 'arjun.mehta@email.com', userPhone: '+91 95432 10987', vendorName: 'LensCraft Pro', subjectTitle: 'Seller not responding', subjectDescription: 'The seller is not replying to messages regarding warranty.', category: 'Sellers', priority: 'Medium', status: 'Open', channel: 'Email', createdAt: '09 May 2024\n11:20 AM', updatedAt: '09 May 2024\n11:20 AM' },
-  { id: '8', complaintId: '#CMP-0001241', userName: 'Kavya Nair', userEmail: 'kavya.nair@email.com', userPhone: '+91 94321 09876', vendorName: 'Express Logistics', subjectTitle: 'Delivery delayed', subjectDescription: 'My order is delayed by more than 4 days past the scheduled window.', category: 'Delivery', priority: 'Low', status: 'Resolved', channel: 'Web', createdAt: '09 May 2024\n10:00 AM', updatedAt: '09 May 2024\n03:15 PM' },
-  { id: '9', complaintId: '#CMP-0001240', userName: 'Rohit Das', userEmail: 'rohit.das@email.com', userPhone: '+91 93210 98765', vendorName: 'GadgetCare India', subjectTitle: 'Damaged item received', subjectDescription: 'I received a damaged item with broken screen glass.', category: 'Orders', priority: 'High', status: 'Closed', channel: 'Email', createdAt: '08 May 2024\n07:15 PM', updatedAt: '09 May 2024\n07:45 PM' },
-  { id: '10', complaintId: '#CMP-0001239', userName: 'Ananya Joshi', userEmail: 'ananya.joshi@email.com', userPhone: '+91 92109 87654', vendorName: 'Vogue Apparel', subjectTitle: 'Wrong item delivered', subjectDescription: 'I received a different item from what I ordered.', category: 'Orders', priority: 'Medium', status: 'Closed', channel: 'Chat', createdAt: '08 May 2024\n05:45 PM', updatedAt: '08 May 2024\n08:30 PM' },
-];
 
 const categoryColors: Record<string, string> = {
   Orders: '#10b981',
@@ -108,7 +96,9 @@ export default function ComplaintsPage() {
   const router = useRouter();
 
   // State
-  const [complaints, setComplaints] = useState<ComplaintRow[]>(INITIAL_MOCK_COMPLAINTS);
+  // Real complaints only - this used to start from (and keep, whenever the
+  // API returned none) a hardcoded list of mock complaints.
+  const [complaints, setComplaints] = useState<ComplaintRow[]>([]);
   const [selectedComplaints, setSelectedComplaints] = useState<string[]>([]);
   const [stats, setStats] = useState({
     total: 0,
@@ -164,7 +154,7 @@ export default function ComplaintsPage() {
   const fetchComplaints = useCallback(async () => {
     try {
       const res = await complaintsService.getAll({ take: 150 });
-      if (res.data?.data && Array.isArray(res.data.data) && res.data.data.length > 0) {
+      if (res.data?.data && Array.isArray(res.data.data)) {
         const mapped: ComplaintRow[] = res.data.data.map((c: any) => {
           const rawStatus = c.status;
           let displayStatus: ComplaintRow['status'] = 'Open';
@@ -190,7 +180,7 @@ export default function ComplaintsPage() {
             complaintId: c.complaintNumber.startsWith('#') ? c.complaintNumber : `#${c.complaintNumber}`,
             userName: c.userName,
             userEmail: c.userEmail,
-            userPhone: c.userPhone || '+91 98765 43210',
+            userPhone: c.userPhone || '—',
             vendorName: c.vendorName || 'General Platform',
             subjectTitle: c.subjectTitle,
             subjectDescription: c.subjectDescription,

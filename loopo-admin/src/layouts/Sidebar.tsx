@@ -100,7 +100,7 @@ const NAV_GROUPS: NavGroup[] = [
       { text: 'Banners', icon: <ViewCarousel fontSize="small" />, path: '/banners' },
       { text: 'Advertisements', icon: <FeaturedVideo fontSize="small" />, path: '/ads' },
       { text: 'Coupons', icon: <LocalOffer fontSize="small" />, path: '/coupons' },
-      { text: 'Subscriptions', icon: <CardMembership fontSize="small" />, path: '/subscriptions' },
+      { text: 'Subscriptions', icon: <CardMembership fontSize="small" />, path: '/payments' },
       { text: 'Email Templates', icon: <Email fontSize="small" />, path: '/email-templates' },
       { text: 'Notifications', icon: <NotificationsActive fontSize="small" />, path: '/notifications' },
     ],

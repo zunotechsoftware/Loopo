@@ -27,12 +27,27 @@ class _LocationScreenState extends State<LocationScreen> {
 
   void _handleFindLocation() async {
     setState(() => _isLoading = true);
-    final loc = await LocationService().detectCurrentLocation();
+    final service = LocationService();
+    final loc = await service.detectCurrentLocation();
     if (mounted) {
       setState(() => _isLoading = false);
+      if (service.lastSource == 'none') {
+        // Detection failed: don't claim a location was found. Let the user
+        // fix permissions or pick a city instead.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(service.lastError ?? 'Could not detect your location.'),
+            backgroundColor: Colors.redAccent,
+            action: SnackBarAction(label: 'Settings', textColor: Colors.white, onPressed: () => service.openSettings()),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Location found: ${loc['city']}, ${loc['country']}'),
+          content: Text(service.lastSource == 'gps'
+              ? 'Location found: ${loc['city']}'
+              : 'Approximate location: ${loc['city']} (GPS unavailable)'),
           backgroundColor: Colors.green,
         ),
       );

@@ -162,8 +162,8 @@ export class PostgresSearchProvider implements ISearchProvider {
       // Re-sort if sorted by distance
       if (pagination.sortBy === 'distance') {
         items.sort((a, b) => {
-          const distA = (a as any).distance || 9999;
-          const distB = (b as any).distance || 9999;
+          const distA = (a as any).distance ?? 9999;
+          const distB = (b as any).distance ?? 9999;
           return pagination.sortOrder === 'asc' ? distA - distB : distB - distA;
         });
       }

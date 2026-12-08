@@ -142,7 +142,11 @@ export class AdminRolesService {
       isProtected: PROTECTED_ROLES.includes(role.name),
       isAdminRole: role.isAdminRole,
       userCount: role._count?.users ?? 0,
-      permissions: (role.permissions || []).map((rp: any) => rp.permission.name),
+      // Skip soft-deleted permissions: they can't be re-saved (resolvePermissionIds
+      // rejects them), so including them made every edit of the role fail.
+      permissions: (role.permissions || [])
+        .filter((rp: any) => rp.permission && !rp.permission.deletedAt)
+        .map((rp: any) => rp.permission.name),
       createdAt: role.createdAt,
       updatedAt: role.updatedAt,
     };

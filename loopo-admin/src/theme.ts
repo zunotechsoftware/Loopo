@@ -51,6 +51,11 @@ const theme = createTheme({
     borderRadius: 8,
   },
   components: {
+    // Opening a Select/Menu used to lock body scroll by adding right padding
+    // to <body>, which shifted every flex-wrapped filter bar sideways
+    // (e.g. Support Tickets) while the dropdown was open.
+    MuiMenu: { defaultProps: { disableScrollLock: true } },
+    MuiPopover: { defaultProps: { disableScrollLock: true } },
     MuiButton: {
       styleOverrides: {
         root: {

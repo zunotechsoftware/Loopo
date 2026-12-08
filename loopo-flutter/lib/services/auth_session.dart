@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/debug_config.dart';
 
@@ -37,6 +38,24 @@ class AuthSession {
           : (DebugConfig.isBypassAuth ? 'mock_dev_bypass_token' : null);
 
   static String? get refreshToken => _refreshToken;
+
+  /// The logged-in user's id, read from the access token's `sub` claim.
+  /// Lets screens tell "my own listing" apart without an extra request.
+  static String? get userId {
+    final t = _token;
+    if (t == null || t.isEmpty) return null;
+    try {
+      final parts = t.split('.');
+      if (parts.length < 2) return null;
+      final payload = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      final sub = payload is Map ? payload['sub'] : null;
+      return sub is String ? sub : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static bool get isLoggedIn =>
       DebugConfig.isBypassAuth || (_token != null && _token!.isNotEmpty);

@@ -12,7 +12,9 @@ import {
   resetFilters,
 } from '@/redux/slices/productsSlice';
 import { openProductDetail } from '@/redux/slices/navigationSlice';
-import { showToast } from '@/redux/slices/uiSlice';
+import { showToast, setLocationData } from '@/redux/slices/uiSlice';
+import { useCategories } from '@/hooks/useCategories';
+import { detectCurrentLocation, toLocationData } from '@/utils/detectLocation';
 import { ROUTES } from '@/routes/routes';
 
 function formatDistance(km: number): string {
@@ -30,6 +32,11 @@ export default function RightSidebarWidgets() {
 
   const [minInput, setMinInput] = useState(filters.minPrice === 0 ? '' : filters.minPrice.toString());
   const [maxInput, setMaxInput] = useState(filters.maxPrice === 500000 ? '' : filters.maxPrice.toString());
+  const [detecting, setDetecting] = useState(false);
+  // Real categories from the backend. The dropdown used to be a hardcoded
+  // list ("Cars", "Mobiles", ...) that didn't match the real category names
+  // (e.g. "Vehicles"), so picking one never matched anything.
+  const { categories } = useCategories();
 
   // Real nearby locations, derived from the same geo-radius search Home
   // already runs for its own "Near You" section - previously this was four
@@ -49,11 +56,49 @@ export default function RightSidebarWidgets() {
     if (nearLocations.length >= 4) break;
   }
 
+  // Nearby needs real coordinates. If none are known yet, detect them
+  // first instead of silently doing nothing.
+  const ensureCoords = async (): Promise<boolean> => {
+    if (hasCoords) return true;
+    setDetecting(true);
+    try {
+      const loc = await detectCurrentLocation();
+      if (loc.source === 'none' || loc.latitude === undefined || loc.longitude === undefined) {
+        dispatch(showToast(`${loc.error || 'Could not detect your location.'} You can set it on the Location page.`));
+        return false;
+      }
+      dispatch(setLocationData(toLocationData(loc, locationData.radiusKm || 15)));
+      if (loc.source === 'ip') dispatch(showToast(`Using approximate location (${loc.city}). ${loc.error || ''}`));
+      return true;
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const toggleNearby = async () => {
+    if (!filters.nearbyOnly && !(await ensureCoords())) return;
+    dispatch(setNearbyOnly(!filters.nearbyOnly));
+  };
+
+  // Filters used to only update Redux state that the Home feed never read,
+  // so "Apply" changed nothing. They now open the search page, which runs
+  // the real server-side GET /search with price, condition, category and
+  // geo-radius filters.
   const handleApplyFilters = () => {
     const min = minInput ? parseInt(minInput, 10) : 0;
     const max = maxInput ? parseInt(maxInput, 10) : 500000;
+    if (minInput && maxInput && min > max) {
+      dispatch(showToast('Min price cannot be greater than max price'));
+      return;
+    }
     dispatch(setPriceRange({ min, max }));
-    dispatch(showToast('Filters applied!'));
+    const params = new URLSearchParams();
+    if (filters.category && filters.category !== 'All Categories') params.set('category', filters.category);
+    if (minInput) params.set('minPrice', String(min));
+    if (maxInput) params.set('maxPrice', String(max));
+    if (filters.condition && filters.condition !== 'All Condition') params.set('condition', filters.condition);
+    if (filters.searchQuery) params.set('q', filters.searchQuery);
+    router.push(`${ROUTES.SEARCH}?${params.toString()}`);
   };
 
   return (
@@ -149,13 +194,9 @@ export default function RightSidebarWidgets() {
             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-emerald-500"
           >
             <option>All Categories</option>
-            <option>Mobiles</option>
-            <option>Cars</option>
-            <option>Bikes</option>
-            <option>Electronics</option>
-            <option>Furniture</option>
-            <option>Fashion</option>
-            <option>Books</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.name}>{c.name}</option>
+            ))}
           </select>
         </div>
 
@@ -208,9 +249,13 @@ export default function RightSidebarWidgets() {
         </div>
 
         {/* Nearby Only Checkbox */}
-        <label className="flex items-center gap-2 cursor-pointer select-none py-1">
+        <button
+          type="button"
+          onClick={toggleNearby}
+          disabled={detecting}
+          className="flex items-center gap-2 cursor-pointer select-none py-1 disabled:opacity-60"
+        >
           <div
-            onClick={() => dispatch(setNearbyOnly(!filters.nearbyOnly))}
             className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
               filters.nearbyOnly
                 ? 'bg-emerald-600 border-emerald-600 text-white'
@@ -219,8 +264,10 @@ export default function RightSidebarWidgets() {
           >
             {filters.nearbyOnly && <Check className="w-3 h-3 stroke-[3]" />}
           </div>
-          <span className="text-xs font-semibold text-slate-700">Nearby only</span>
-        </label>
+          <span className="text-xs font-semibold text-slate-700">
+            {detecting ? 'Detecting location…' : `Nearby only${hasCoords ? ` (${locationData.radiusKm || 15} km)` : ''}`}
+          </span>
+        </button>
 
         {/* Apply Filters Button */}
         <button
@@ -242,7 +289,7 @@ export default function RightSidebarWidgets() {
           </p>
           <div className="pt-2">
             <button
-              onClick={() => dispatch(showToast('Boost Ad selected'))}
+              onClick={() => router.push(ROUTES.MY_LISTINGS)}
               className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-md shadow-blue-500/20 transition-all duration-200"
             >
               Boost Ad
