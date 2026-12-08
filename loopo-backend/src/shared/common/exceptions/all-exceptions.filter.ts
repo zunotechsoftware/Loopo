@@ -33,10 +33,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
           errors = resContent.message;
           message = 'Validation failed';
         } else {
+          // `resContent.error` is only the generic HTTP status name
+          // ("Forbidden", "Bad Request"). Putting it in `errors` made the
+          // apps show that instead of the real reason, e.g. "Forbidden"
+          // rather than "Insufficient permissions", or "Bad Request" rather
+          // than "You cannot make an offer on your own listing".
           message = resContent.message || exception.message;
-          if (resContent.error) {
-            errors = [resContent.error];
-          }
         }
       }
     } else if (exception instanceof Error) {

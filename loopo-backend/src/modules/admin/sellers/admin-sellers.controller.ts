@@ -1,7 +1,7 @@
-import { Controller, Get, Patch, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminSellersService } from './admin-sellers.service';
-import { AdminSellerQueryDto } from './dto/admin-seller.dto';
+import { AdminSellerQueryDto, CreateAdminSellerDto, UpdateAdminSellerDto } from './dto/admin-seller.dto';
 import { JwtAuthGuard } from '../../../shared/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/common/guards/roles.guard';
 import { PermissionsGuard } from '../../../shared/common/guards/permissions.guard';
@@ -23,6 +23,26 @@ export class AdminSellersController {
   @ApiResponse({ status: 200, description: 'Sellers list retrieved successfully' })
   async getSellers(@Query() query: AdminSellerQueryDto) {
     return this.service.listSellers(query);
+  }
+
+  @Post()
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Permissions('users.create')
+  @LogAudit('CREATE_SELLER', 'SellerProfile')
+  @ApiOperation({ summary: 'Create a seller (new account, or make an existing user a seller)' })
+  async createSeller(@Body() dto: CreateAdminSellerDto, @Request() req: any) {
+    const data = await this.service.createSeller(req.user.id, dto);
+    return { message: 'Seller created successfully', data };
+  }
+
+  @Patch(':id')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Permissions('users.update')
+  @LogAudit('UPDATE_SELLER', 'SellerProfile')
+  @ApiOperation({ summary: 'Update a seller profile' })
+  async updateSeller(@Param('id') id: string, @Body() dto: UpdateAdminSellerDto) {
+    const data = await this.service.updateSeller(id, dto);
+    return { message: 'Seller updated successfully', data };
   }
 
   @Get(':id')

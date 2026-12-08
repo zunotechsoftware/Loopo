@@ -26,18 +26,20 @@ import {
 
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { setSearchQuery } from '@/redux/slices/productsSlice';
-import { setLocation, setLocationData, showToast, setAuthModalOpen } from '@/redux/slices/uiSlice';
+import { setLocationData, showToast, setAuthModalOpen } from '@/redux/slices/uiSlice';
 
 
 import { logout, isAdminRole } from '@/redux/slices/authSlice';
 import { useDebounce } from '@/hooks/useDebounce';
 import { ROUTES } from '@/routes/routes';
+import { detectCurrentLocation, toLocationData, formatAccuracy } from '@/utils/detectLocation';
 
 export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const dispatch = useAppDispatch();
   const location = useAppSelector((state) => state.ui.location);
+  const currentRadiusKm = useAppSelector((state) => state.ui.locationData.radiusKm);
   const favorites = useAppSelector((state) => state.products.favorites);
   const conversations = useAppSelector((state) => state.chat.conversations);
   const notifications = useAppSelector((state) => state.notifications.items);
@@ -89,13 +91,17 @@ export default function Header() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Matches location/page.tsx's popularCities coordinates - picking one
+  // here must set real lat/lng too, not just a display string, or the
+  // "nearby" search would keep using whatever coordinates were set
+  // previously (or none at all) while showing a different city name.
   const locations = [
-    'Bangalore, Karnataka',
-    'Mumbai, Maharashtra',
-    'Delhi, NCR',
-    'Hyderabad, Telangana',
-    'Chennai, Tamil Nadu',
-    'Pune, Maharashtra',
+    { name: 'Bangalore, Karnataka', lat: 12.9716, lng: 77.5946 },
+    { name: 'Mumbai, Maharashtra', lat: 19.0760, lng: 72.8777 },
+    { name: 'Delhi, NCR', lat: 28.7041, lng: 77.1025 },
+    { name: 'Hyderabad, Telangana', lat: 17.3850, lng: 78.4867 },
+    { name: 'Chennai, Tamil Nadu', lat: 13.0827, lng: 80.2707 },
+    { name: 'Pune, Maharashtra', lat: 18.5204, lng: 73.8567 },
   ];
 
   // Matching Search Results
@@ -221,46 +227,24 @@ export default function Header() {
                   type="button"
                   onClick={() => {
                     setShowLocationDropdown(false);
-                    if ('geolocation' in navigator) {
-                      navigator.geolocation.getCurrentPosition(
-                        async (pos) => {
-                          try {
-                            const res = await fetch(`https://ipapi.co/${pos.coords.latitude},${pos.coords.longitude}/json/`).catch(() => null);
-                            // Fallback: use IP-based geolocation
-                            const ipRes = await fetch('https://ipapi.co/json/').then(r => r.json()).catch(() => null);
-                            const city = ipRes?.city || 'Bangalore';
-                            const state = ipRes?.region || 'Karnataka';
-                            const country = ipRes?.country_name || 'India';
-                            dispatch(setLocationData({
-                              displayName: `${city}, ${state}`,
-                              city, state, country,
-                              latitude: pos.coords.latitude,
-                              longitude: pos.coords.longitude,
-                            }));
-                            dispatch(showToast(`📍 Location detected: ${city}, ${state}`));
-                          } catch {
-                            dispatch(showToast('Could not detect location. Please select manually.'));
-                          }
-                        },
-                        () => {
-                          // GPS denied — try IP fallback
-                          fetch('https://ipapi.co/json/').then(r => r.json()).then(ipRes => {
-                            const city = ipRes?.city || 'Bangalore';
-                            const state = ipRes?.region || 'Karnataka';
-                            dispatch(setLocationData({
-                              displayName: `${city}, ${state}`,
-                              city, state, country: ipRes?.country_name || 'India',
-                            }));
-                            dispatch(showToast(`📍 Location detected via IP: ${city}, ${state}`));
-                          }).catch(() => {
-                            dispatch(showToast('Could not detect location. Please select manually.'));
-                          });
-                        },
-                        { timeout: 5000 }
-                      );
-                    } else {
-                      dispatch(showToast('Geolocation not supported. Please select manually.'));
-                    }
+                    // Shared detector: GPS first, approximate IP location
+                    // second, explicit failure otherwise. The inline version
+                    // here dropped the coordinates on the IP path (so "Near
+                    // me" turned off) and discarded a real GPS fix whenever
+                    // the city-name lookup failed.
+                    dispatch(showToast('Detecting your location…'));
+                    detectCurrentLocation().then((loc) => {
+                      if (loc.source === 'none') {
+                        dispatch(showToast(`${loc.error || 'Could not detect your location.'} Please select manually.`));
+                        return;
+                      }
+                      dispatch(setLocationData(toLocationData(loc, currentRadiusKm || 15)));
+                      dispatch(showToast(
+                        loc.source === 'gps'
+                          ? `📍 ${(loc.accuracyM ?? 0) > 5000 ? 'Approximate device location' : 'GPS location'}: ${loc.displayName} (${formatAccuracy(loc.accuracyM)})`
+                          : `Approximate location: ${loc.displayName}. ${loc.error || ''}`,
+                      ));
+                    });
                   }}
                   className="w-full text-left px-3 py-2.5 text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition-colors flex items-center gap-2 border-b border-slate-100 mb-1"
                 >
@@ -272,18 +256,22 @@ export default function Header() {
                 </div>
                 {locations.map((loc) => (
                   <button
-                    key={loc}
+                    key={loc.name}
                     type="button"
                     onClick={() => {
-                      dispatch(setLocation(loc));
+                      const [city, state] = loc.name.split(',').map((s) => s.trim());
+                      dispatch(setLocationData({
+                        displayName: loc.name, city, state, country: 'India',
+                        latitude: loc.lat, longitude: loc.lng, radiusKm: currentRadiusKm,
+                      }));
                       setShowLocationDropdown(false);
                     }}
                     className={`w-full text-left px-3 py-2 text-xs font-medium hover:bg-slate-50 transition-colors flex items-center justify-between ${
-                      location === loc ? 'text-emerald-600 font-bold bg-emerald-50/50' : 'text-slate-700'
+                      location === loc.name ? 'text-emerald-600 font-bold bg-emerald-50/50' : 'text-slate-700'
                     }`}
                   >
-                    <span>{loc}</span>
-                    {location === loc && <div className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
+                    <span>{loc.name}</span>
+                    {location === loc.name && <div className="w-1.5 h-1.5 rounded-full bg-emerald-600" />}
                   </button>
                 ))}
               </div>

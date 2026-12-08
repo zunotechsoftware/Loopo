@@ -22,7 +22,14 @@ import {
   FormControl,
   Avatar,
   Stack,
-  CircularProgress
+  CircularProgress,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Alert,
+  Divider,
+  Grid2 as Grid,
 } from '@mui/material';
 import {
   Search,
@@ -42,19 +49,16 @@ import {
 } from '@mui/icons-material';
 import { sellersService } from '@/services/admin.service';
 
-const StatCard = ({ title, value, icon, color, trend, trendValue, isPositive }: any) => (
+// Trend percentages used to be hardcoded ("8.3% vs last week") with no
+// data behind them; the card now shows only the real count.
+const StatCard = ({ title, value, icon, color }: any) => (
   <Card sx={{ flex: 1, p: 2, display: 'flex', alignItems: 'center', gap: 2, borderRadius: 2, boxShadow: 'none', border: '1px solid #e2e8f0' }}>
     <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: `${color}15`, color: color, display: 'flex' }}>
       {icon}
     </Box>
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, mb: 0.5 }}>{title}</Typography>
-      <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>{value}</Typography>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        {isPositive ? <ArrowUpward sx={{ fontSize: 14, color: '#10b981' }}/> : <ArrowDownward sx={{ fontSize: 14, color: '#ef4444' }}/>}
-        <Typography variant="caption" sx={{ color: isPositive ? '#10b981' : '#ef4444', fontWeight: 600 }}>{trendValue}</Typography>
-        <Typography variant="caption" color="text.secondary">vs last week</Typography>
-      </Box>
+      <Typography variant="h5" sx={{ fontWeight: 700 }}>{value}</Typography>
     </Box>
   </Card>
 );
@@ -95,7 +99,91 @@ export default function SellersPage() {
 
   useEffect(() => {
     fetchSellers();
+    const q = new URLSearchParams(window.location.search).get('search');
+    if (q) setSearchTerm(q);
   }, []);
+
+  // ── Add / Edit / View dialogs ────────────────────────────────────────────
+  const emptyForm = { firstName: '', lastName: '', email: '', phone: '', password: '', storeName: '', bio: '' };
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [viewing, setViewing] = useState<any | null>(null);
+
+  const openAdd = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setFormErrors({});
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (seller: any) => {
+    setEditing(seller);
+    setForm({ ...emptyForm, firstName: seller.displayName || '', storeName: seller.storeName || '', bio: seller.bio || '' });
+    setFormErrors({});
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (!form.firstName.trim() || form.firstName.trim().length < 2) e.firstName = editing ? 'Display name is required' : 'First name is required (min 2 characters)';
+    if (!editing) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Enter a valid email address';
+      if (form.phone && !/^\+?[0-9]{10,15}$/.test(form.phone.trim())) e.phone = 'Phone must be 10-15 digits';
+      if (form.password && form.password.length < 8) e.password = 'Password must be at least 8 characters';
+    }
+    setFormErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const handleSave = async () => {
+    if (!validate()) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      if (editing) {
+        await sellersService.update(editing.id, {
+          displayName: form.firstName.trim(),
+          storeName: form.storeName.trim(),
+          bio: form.bio.trim(),
+        });
+      } else {
+        await sellersService.create({
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim() || undefined,
+          email: form.email.trim(),
+          phone: form.phone.trim() || undefined,
+          password: form.password || undefined,
+          storeName: form.storeName.trim() || undefined,
+          bio: form.bio.trim() || undefined,
+        });
+      }
+      setFormOpen(false);
+      fetchSellers();
+    } catch (err: any) {
+      const data = err?.response?.data;
+      setFormError(
+        (Array.isArray(data?.errors) && data.errors.join('. ')) ||
+        (Array.isArray(data?.message) ? data.message.join('. ') : data?.message) ||
+        'Could not save seller',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('');
+    setVerificationFilter('');
+    setCategoryFilter('');
+    setLocationFilter('');
+  };
 
   const handleMenuOpen = (event: React.MouseEvent<HTMLElement>, sellerId: string) => {
     setAnchorEl(event.currentTarget);
@@ -187,11 +275,11 @@ export default function SellersPage() {
 
       {/* Stat Cards */}
       <Box sx={{ display: 'flex', gap: 2 }}>
-        <StatCard title="Total Sellers" value={totalSellers.toLocaleString()} icon={<Storefront />} color="#3b82f6" isPositive={true} trendValue="8.3%" />
-        <StatCard title="Verified Sellers" value={verifiedSellers.toLocaleString()} icon={<VerifiedUser />} color="#10b981" isPositive={true} trendValue="12.6%" />
-        <StatCard title="Pending Verification" value={pendingSellers.toLocaleString()} icon={<PendingActions />} color="#f59e0b" isPositive={false} trendValue="3.4%" />
-        <StatCard title="Rejected Sellers" value={rejectedSellers.toLocaleString()} icon={<Cancel />} color="#ef4444" isPositive={true} trendValue="5.2%" />
-        <StatCard title="Suspended Sellers" value={suspendedSellers.toLocaleString()} icon={<Block />} color="#8b5cf6" isPositive={true} trendValue="2.1%" />
+        <StatCard title="Total Sellers" value={totalSellers.toLocaleString()} icon={<Storefront />} color="#3b82f6" />
+        <StatCard title="Verified Sellers" value={verifiedSellers.toLocaleString()} icon={<VerifiedUser />} color="#10b981" />
+        <StatCard title="Pending Verification" value={pendingSellers.toLocaleString()} icon={<PendingActions />} color="#f59e0b" />
+        <StatCard title="Rejected Sellers" value={rejectedSellers.toLocaleString()} icon={<Cancel />} color="#ef4444" />
+        <StatCard title="Suspended Sellers" value={suspendedSellers.toLocaleString()} icon={<Block />} color="#8b5cf6" />
       </Box>
 
       {/* Main Card */}
@@ -212,8 +300,10 @@ export default function SellersPage() {
             <Select displayEmpty value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
               renderValue={(val) => val ? val : 'All Status'}
               sx={{ borderRadius: 2, bgcolor: '#f8fafc', fontSize: '0.85rem' }}>
+              <MenuItem value="" sx={{ fontSize: '0.85rem' }}>All Status</MenuItem>
               <MenuItem value="Active" sx={{ fontSize: '0.85rem' }}>Active</MenuItem>
               <MenuItem value="Suspended" sx={{ fontSize: '0.85rem' }}>Suspended</MenuItem>
+              <MenuItem value="Blocked" sx={{ fontSize: '0.85rem' }}>Blocked</MenuItem>
             </Select>
           </FormControl>
 
@@ -221,8 +311,10 @@ export default function SellersPage() {
             <Select displayEmpty value={verificationFilter} onChange={(e) => setVerificationFilter(e.target.value)}
               renderValue={(val) => val ? val : 'All Verification'}
               sx={{ borderRadius: 2, bgcolor: '#f8fafc', fontSize: '0.85rem' }}>
+              <MenuItem value="" sx={{ fontSize: '0.85rem' }}>All Verification</MenuItem>
               <MenuItem value="Verified" sx={{ fontSize: '0.85rem' }}>Verified</MenuItem>
               <MenuItem value="Pending" sx={{ fontSize: '0.85rem' }}>Pending</MenuItem>
+              <MenuItem value="Suspended" sx={{ fontSize: '0.85rem' }}>Suspended</MenuItem>
             </Select>
           </FormControl>
 
@@ -248,16 +340,13 @@ export default function SellersPage() {
             </Select>
           </FormControl>
 
-          <Button variant="outlined" size="small" startIcon={<FilterList />} sx={{ borderRadius: 2, textTransform: 'none', color: 'text.secondary', borderColor: '#e2e8f0', bgcolor: '#f8fafc' }}>
-            More Filters
-          </Button>
-          <Button variant="text" size="small" sx={{ textTransform: 'none', color: 'text.secondary' }}>
+          <Button variant="text" size="small" onClick={resetFilters} sx={{ textTransform: 'none', color: 'text.secondary' }}>
             Reset
           </Button>
 
           <Box sx={{ flexGrow: 1 }} />
 
-          <Button variant="contained" size="small" sx={{ borderRadius: 2, textTransform: 'none', px: 2, py: 0.8, bgcolor: '#2563eb' }}>
+          <Button variant="contained" size="small" onClick={openAdd} sx={{ borderRadius: 2, textTransform: 'none', px: 2, py: 0.8, bgcolor: '#2563eb' }}>
             + Add Seller
           </Button>
         </Box>
@@ -288,11 +377,17 @@ export default function SellersPage() {
                     <CircularProgress size={30} />
                   </TableCell>
                 </TableRow>
+              ) : filteredSellers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={11} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                    No sellers match the current filters.
+                  </TableCell>
+                </TableRow>
               ) : filteredSellers.map((item, idx) => {
                 const user = item.user;
                 const vColor = getVerificationColor(item.verificationStatus);
                 const sColor = getStatusColor(user?.status);
-                const kycDocs = item.kycStatus === 'APPROVED' ? 'PAN, Aadhar' : 'PAN'; // Mock tags based on status
+                const kycDocs = `KYC: ${String(item.kycStatus || 'DRAFT').replace(/_/g, ' ').toLowerCase()}`;
 
                 return (
                   <TableRow key={idx} hover sx={{ '& td': { borderBottom: '1px solid #f8fafc', py: 1.5 } }}>
@@ -352,8 +447,10 @@ export default function SellersPage() {
                     {/* Listings */}
                     <TableCell>
                       <Box>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: '#1e293b' }}>{item.totalListings || 0}</Typography>
-                        <Typography variant="caption" sx={{ color: '#10b981' }}>Active</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 600, color: '#1e293b' }}>{user?.products?.length ?? item.totalListings ?? 0}</Typography>
+                        <Typography variant="caption" sx={{ color: '#10b981' }}>
+                          {(user?.products || []).filter((p: any) => p.status === 'APPROVED').length} active
+                        </Typography>
                       </Box>
                     </TableCell>
 
@@ -361,7 +458,9 @@ export default function SellersPage() {
                     <TableCell>
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 600, color: '#1e293b' }}>₹{item.totalSales?.toLocaleString() || 0}</Typography>
-                        <Typography variant="caption" sx={{ color: '#64748b' }}>{Math.floor(item.totalSales / 1000) || 0} Orders</Typography>
+                        <Typography variant="caption" sx={{ color: '#64748b' }}>
+                          {(user?.products || []).filter((p: any) => p.status === 'SOLD').length} sold
+                        </Typography>
                       </Box>
                     </TableCell>
 
@@ -385,8 +484,8 @@ export default function SellersPage() {
                     {/* Actions */}
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
-                        <IconButton size="small"><Visibility sx={{ fontSize: 18, color: '#64748b' }} /></IconButton>
-                        <IconButton size="small"><Edit sx={{ fontSize: 18, color: '#64748b' }} /></IconButton>
+                        <IconButton size="small" title="View" onClick={() => setViewing(item)}><Visibility sx={{ fontSize: 18, color: '#64748b' }} /></IconButton>
+                        <IconButton size="small" title="Edit" onClick={() => openEdit(item)}><Edit sx={{ fontSize: 18, color: '#64748b' }} /></IconButton>
                         <IconButton size="small" onClick={(e) => handleMenuOpen(e, item.id)}><MoreVert sx={{ fontSize: 18, color: '#64748b' }} /></IconButton>
                       </Stack>
                     </TableCell>
@@ -411,6 +510,103 @@ export default function SellersPage() {
           <MenuItem onClick={handleSuspend}><Block fontSize="small" sx={{ mr: 1, color: '#f59e0b' }} /> Suspend</MenuItem>
         </Menu>
       </Card>
+      {/* Add / Edit Seller */}
+      <Dialog open={formOpen} onClose={() => !saving && setFormOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle sx={{ fontWeight: 700 }}>{editing ? 'Edit Seller' : 'Add Seller'}</DialogTitle>
+        <DialogContent dividers>
+          {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
+          {!editing && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              If the email already belongs to a user, that account will be made a seller and the password is ignored.
+            </Alert>
+          )}
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: editing ? 12 : 6 }}>
+              <TextField fullWidth size="small" required label={editing ? 'Display name' : 'First name'}
+                value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+                error={!!formErrors.firstName} helperText={formErrors.firstName} />
+            </Grid>
+            {!editing && (
+              <>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField fullWidth size="small" label="Last name"
+                    value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField fullWidth size="small" required type="email" label="Email"
+                    value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    error={!!formErrors.email} helperText={formErrors.email} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField fullWidth size="small" label="Phone" placeholder="+919876543210"
+                    value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    error={!!formErrors.phone} helperText={formErrors.phone} />
+                </Grid>
+                <Grid size={12}>
+                  <TextField fullWidth size="small" type="password" label="Password (for a new account)"
+                    value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    error={!!formErrors.password} helperText={formErrors.password || 'Minimum 8 characters'} />
+                </Grid>
+              </>
+            )}
+            <Grid size={12}>
+              <TextField fullWidth size="small" label="Store name"
+                value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} />
+            </Grid>
+            <Grid size={12}>
+              <TextField fullWidth size="small" multiline minRows={2} label="Bio"
+                value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
+            </Grid>
+          </Grid>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setFormOpen(false)} disabled={saving} sx={{ textTransform: 'none' }}>Cancel</Button>
+          <Button variant="contained" onClick={handleSave} disabled={saving} sx={{ textTransform: 'none' }}>
+            {saving ? 'Saving…' : editing ? 'Save changes' : 'Create seller'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* View Seller */}
+      <Dialog open={!!viewing} onClose={() => setViewing(null)} fullWidth maxWidth="sm">
+        <DialogTitle sx={{ fontWeight: 700 }}>Seller details</DialogTitle>
+        <DialogContent dividers>
+          {viewing && (
+            <Stack spacing={1.25}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Avatar src={viewing.profileImage || viewing.user?.profileImage || undefined} sx={{ width: 48, height: 48 }}>
+                  {(viewing.displayName || '?').charAt(0)}
+                </Avatar>
+                <Box>
+                  <Typography sx={{ fontWeight: 700 }}>{viewing.displayName}</Typography>
+                  <Typography variant="caption" color="text.secondary">{viewing.storeName || 'No store name'}</Typography>
+                </Box>
+              </Box>
+              <Divider />
+              {[
+                ['Email', viewing.user?.email || '—'],
+                ['Phone', viewing.user?.phone || '—'],
+                ['Account status', viewing.user?.status || '—'],
+                ['Verification', viewing.verificationStatus],
+                ['KYC status', viewing.kycStatus],
+                ['Listings', String(viewing.user?.products?.length ?? 0)],
+                ['Rating', `${viewing.user?.sellerStatistics?.averageRating?.toFixed?.(1) ?? '0.0'} (${viewing.user?.sellerStatistics?.totalReviews ?? 0} reviews)`],
+                ['Joined', viewing.user?.createdAt ? new Date(viewing.user.createdAt).toLocaleDateString('en-IN') : '—'],
+                ['Bio', viewing.bio || '—'],
+              ].map(([k, v]) => (
+                <Box key={k} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                  <Typography variant="body2" color="text.secondary">{k}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right' }}>{v}</Typography>
+                </Box>
+              ))}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => { const v = viewing; setViewing(null); openEdit(v); }} sx={{ textTransform: 'none' }}>Edit</Button>
+          <Button onClick={() => setViewing(null)} sx={{ textTransform: 'none' }}>Close</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Put, Body, UseGuards, Request } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Body, UseGuards, Request, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { KycService } from '../services/kyc.service';
 import { CreateKycDto, UpdateKycDto } from '../dto/kyc.dto';
 import { KycUploadUrlDto } from '../dto/kyc-upload-url.dto';
@@ -32,6 +33,25 @@ export class KycController {
   async getUploadUrl(@Body() dto: KycUploadUrlDto, @Request() req: any) {
     const data = await this.kycService.getUploadUrl(req.user.id, dto);
     return { message: 'Upload URL generated successfully', data };
+  }
+
+  /** Uploads a KYC image through the API (multipart field `file`, plus
+   * `slot`). The website used to PUT straight to the S3 presigned URL from
+   * the browser, which fails with "Failed to fetch" whenever the bucket has
+   * no CORS rule for the site's origin or the storage host isn't reachable
+   * from the user's browser. Going through the backend avoids both. */
+  @Post('upload')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'USER')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload a KYC document image (front/back/selfie) via the API' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async uploadDocument(@UploadedFile() file: any, @Body('slot') slot: string, @Request() req: any) {
+    if (!file) throw new BadRequestException('No file was uploaded');
+    if (!['FRONT', 'BACK', 'SELFIE'].includes(slot)) {
+      throw new BadRequestException('slot must be FRONT, BACK or SELFIE');
+    }
+    const data = await this.kycService.uploadDocument(req.user.id, slot as any, file);
+    return { message: 'Document uploaded successfully', data };
   }
 
   @Post()

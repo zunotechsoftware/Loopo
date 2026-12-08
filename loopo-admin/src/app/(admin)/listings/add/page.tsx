@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { categoriesService, brandsService, usersService } from '@/services/admin.service';
+import api from '@/services/api';
 import {
   Box,
   Card,
@@ -23,6 +26,9 @@ import {
   Avatar,
   Switch,
   FormControlLabel,
+  Autocomplete,
+  Alert,
+  CircularProgress,
 } from '@mui/material';
 import {
   CloudUpload,
@@ -43,10 +49,28 @@ const STEPS = [
   { label: 'Preview', desc: 'Review and publish' },
 ];
 
+// ─── Real lookup data ────────────────────────────────────────────────────────
+// This page used to use hardcoded category / subcategory / brand lists, so a
+// category or brand created in the admin never appeared here, and "Publish"
+// only flipped local state - nothing was ever saved.
+interface CategoryOpt { id: string; name: string; parentId: string | null; isActive?: boolean }
+interface BrandOpt { id: string; name: string; categoryId: string | null }
+interface SellerOpt { id: string; label: string }
+interface Lookups {
+  categories: CategoryOpt[];
+  brands: BrandOpt[];
+}
+
+const CONDITION_TO_ENUM: Record<string, string> = {
+  'New': 'NEW', 'Like New': 'LIKE_NEW', 'Good': 'GOOD', 'Fair': 'FAIR', 'Poor': 'POOR',
+};
+
+const childrenOf = (cats: CategoryOpt[], parentId: string) => cats.filter((c) => c.parentId === parentId);
+
 // ─── Completion logic ────────────────────────────────────────────────────────
 // Step 1 required: category, subcategory, brand, title (≥3 chars), description (≥20 chars)
-const isStep1Complete = (f: FormState) =>
-  !!f.category && !!f.subcategory && !!f.brand && f.title.trim().length >= 3 && f.description.trim().length >= 20;
+const isStep1Complete = (f: FormState, lk: Lookups) =>
+  Object.values(getStep1Errors(f, lk)).every((e) => !e);
 
 // Step 2 required: at least 1 image
 const isStep2Complete = (images: File[]) => images.length >= 1;
@@ -61,12 +85,14 @@ const isStep4Complete = (f: FormState) => f.locationCity.trim().length > 0 && f.
 const isStep5Complete = (submitted: boolean) => submitted;
 
 // ─── Per-step errors ─────────────────────────────────────────────────────────
-function getStep1Errors(f: FormState) {
+function getStep1Errors(f: FormState, lk: Lookups) {
+  const hasSubcats = !!f.category && childrenOf(lk.categories, f.category).length > 0;
   return {
+    sellerId: !f.sellerId ? 'Seller is required' : '',
     category: !f.category ? 'Category is required' : '',
-    subcategory: !f.subcategory ? 'Subcategory is required' : '',
-    brand: !f.brand ? 'Brand is required' : '',
-    title: f.title.trim().length < 3 ? 'Title must be at least 3 characters' : '',
+    subcategory: hasSubcats && !f.subcategory ? 'Subcategory is required' : '',
+    brand: '',
+    title: f.title.trim().length < 3 ? 'Title must be at least 3 characters' : f.title.trim().length > 100 ? 'Title must be at most 100 characters' : '',
     description: f.description.trim().length < 20 ? 'Description must be at least 20 characters' : '',
   };
 }
@@ -77,7 +103,7 @@ function getStep2Errors(images: File[]) {
 
 function getStep3Errors(f: FormState) {
   return {
-    price: f.price <= 0 ? 'Price must be greater than 0' : '',
+    price: f.price <= 0 ? 'Price must be greater than 0' : f.price > 100000000 ? 'Price is too large' : '',
     condition: !f.condition ? 'Condition is required' : '',
   };
 }
@@ -91,6 +117,9 @@ function getStep4Errors(f: FormState) {
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface FormState {
+  sellerId: string;
+  sellerLabel: string;
+  /** Category / subcategory / brand hold real ids. */
   category: string;
   subcategory: string;
   brand: string;
@@ -108,6 +137,8 @@ interface FormState {
 }
 
 const INITIAL_FORM: FormState = {
+  sellerId: '',
+  sellerLabel: '',
   category: '',
   subcategory: '',
   brand: '',
@@ -159,8 +190,32 @@ function CustomStepIcon({ completed, active, stepNumber }: { completed: boolean;
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function AddListingPage() {
+  const router = useRouter();
   // Step navigation
   const [currentStep, setCurrentStep] = useState(0);
+
+  // Real categories + brands
+  const [lookups, setLookups] = useState<Lookups>({ categories: [], brands: [] });
+  const [lookupsError, setLookupsError] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.allSettled([
+      categoriesService.getAll({ all: true, status: 'active' }),
+      brandsService.getAll({ take: 500, status: 'active' }),
+    ]).then(([catRes, brandRes]) => {
+      const unwrap = (r: any): any[] => {
+        if (r.status !== 'fulfilled') return [];
+        const d = r.value?.data?.data;
+        return Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : Array.isArray(d?.items) ? d.items : [];
+      };
+      const categories = unwrap(catRes).map((c: any) => ({ id: c.id, name: c.name, parentId: c.parentId ?? null, isActive: c.isActive }));
+      const brands = unwrap(brandRes).map((b: any) => ({ id: b.id, name: b.name, categoryId: b.categoryId ?? null }));
+      setLookups({ categories, brands });
+      if (catRes.status === 'rejected') setLookupsError('Could not load categories. Check your permissions or the backend.');
+    });
+  }, []);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Form state (single source of truth)
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
@@ -186,6 +241,12 @@ export default function AddListingPage() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
       const selected = Array.from(e.target.files);
+      e.target.value = '';
+      const bad = selected.find((f) => !/^image\/(jpeg|png|webp)$/.test(f.type) || f.size > 5 * 1024 * 1024);
+      if (bad) {
+        alert(`${bad.name}: only JPG, PNG or WEBP images under 5MB are allowed`);
+        return;
+      }
       if (images.length + selected.length > 10) {
         alert('You can upload a maximum of 10 images');
         return;
@@ -213,15 +274,15 @@ export default function AddListingPage() {
 
   // ── Completion derived from real state ────────────────────────────────────
   const completedSteps = useMemo(() => ({
-    0: isStep1Complete(form),
+    0: isStep1Complete(form, lookups),
     1: isStep2Complete(images),
     2: isStep3Complete(form),
     3: isStep4Complete(form),
     4: isStep5Complete(submitted),
-  }), [form, images, submitted]);
+  }), [form, images, submitted, lookups]);
 
   // ── Per-step errors (computed live from form state) ───────────────────────
-  const step1Errors = useMemo(() => getStep1Errors(form), [form]);
+  const step1Errors = useMemo(() => getStep1Errors(form, lookups), [form, lookups]);
   const step2Errors = useMemo(() => getStep2Errors(images), [images]);
   const step3Errors = useMemo(() => getStep3Errors(form), [form]);
   const step4Errors = useMemo(() => getStep4Errors(form), [form]);
@@ -249,14 +310,90 @@ export default function AddListingPage() {
     setCurrentStep(index);
   };
 
+  // ── Submit ────────────────────────────────────────────────────────────────
+  const handleSubmit = async (status: 'APPROVED' | 'DRAFT') => {
+    // Validate every step before saving, and jump to the first one with a problem.
+    const order = [0, 1, 2, 3] as const;
+    const firstIncomplete = order.find((i) => !completedSteps[i]);
+    if (firstIncomplete !== undefined && status === 'APPROVED') {
+      setCurrentStep(firstIncomplete);
+      setTouched(true);
+      return;
+    }
+    if (status === 'DRAFT' && (!completedSteps[0] || !completedSteps[2] || !completedSteps[3])) {
+      const step = !completedSteps[0] ? 0 : !completedSteps[2] ? 2 : 3;
+      setCurrentStep(step);
+      setTouched(true);
+      setSubmitError('A draft still needs seller, category, title, description, price, condition and location.');
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const brandName = lookups.brands.find((b) => b.id === form.brand)?.name;
+      const extra = [
+        brandName || form.model ? `Brand/Model: ${[brandName, form.model].filter(Boolean).join(' ')}` : '',
+        highlights.length > 0 ? `Highlights:\n${highlights.map((h) => `• ${h}`).join('\n')}` : '',
+      ].filter(Boolean).join('\n\n');
+      const res = await api.post('/admin/products', {
+        sellerId: form.sellerId,
+        categoryId: form.category,
+        subcategoryId: form.subcategory || undefined,
+        brandId: form.brand || undefined,
+        title: form.title.trim(),
+        description: extra ? `${form.description.trim()}\n\n${extra}` : form.description.trim(),
+        condition: CONDITION_TO_ENUM[form.condition] || 'GOOD',
+        price: form.price,
+        currency: form.currency,
+        negotiable: form.negotiable,
+        quantity: form.availability === 'Out of Stock' ? 0 : 1,
+        location: {
+          country: form.locationCountry.trim() || 'India',
+          state: form.locationState.trim(),
+          city: form.locationCity.trim(),
+        },
+        status,
+      });
+      const created = res.data?.data?.data ?? res.data?.data;
+      const productId = created?.id;
+      let failedImages = 0;
+      if (productId) {
+        for (let i = 0; i < images.length; i++) {
+          const fd = new FormData();
+          fd.append('file', images[i]);
+          fd.append('sortOrder', String(i));
+          try {
+            await api.post(`/products/${productId}/images/upload`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+          } catch {
+            failedImages++;
+          }
+        }
+      }
+      setSubmitted(true);
+      if (failedImages > 0) {
+        alert(`Listing saved, but ${failedImages} image(s) failed to upload. You can add them by editing the listing.`);
+      }
+      router.push(status === 'DRAFT' ? '/listings?status=DRAFT' : '/listings');
+    } catch (err: any) {
+      const data = err?.response?.data;
+      setSubmitError(
+        (Array.isArray(data?.errors) && data.errors.join('. ')) ||
+        (Array.isArray(data?.message) ? data.message.join('. ') : data?.message) ||
+        'Could not save the listing.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   // ─── Step panels ────────────────────────────────────────────────────────────
   const renderStepContent = () => {
     switch (currentStep) {
-      case 0: return <StepBasicInfo form={form} setField={setField} highlights={highlights} highlightInput={highlightInput} setHighlightInput={setHighlightInput} handleAddHighlight={handleAddHighlight} setHighlights={setHighlights} errors={step1Errors} touched={touched} />;
+      case 0: return <StepBasicInfo form={form} setField={setField} lookups={lookups} highlights={highlights} highlightInput={highlightInput} setHighlightInput={setHighlightInput} handleAddHighlight={handleAddHighlight} setHighlights={setHighlights} errors={step1Errors} touched={touched} />;
       case 1: return <StepImages images={images} imagePreviews={imagePreviews} onUpload={handleImageUpload} onRemove={handleRemoveImage} errors={step2Errors} touched={touched} />;
       case 2: return <StepPriceDetails form={form} setField={setField} errors={step3Errors} touched={touched} />;
       case 3: return <StepAdditionalInfo form={form} setField={setField} errors={step4Errors} touched={touched} />;
-      case 4: return <StepPreview form={form} images={imagePreviews} highlights={highlights} onSubmit={() => setSubmitted(true)} />;
+      case 4: return <StepPreview form={form} images={imagePreviews} highlights={highlights} lookups={lookups} />;
       default: return null;
     }
   };
@@ -309,6 +446,8 @@ export default function AddListingPage() {
 
       {/* Step Content */}
       <Card sx={{ p: 4, borderRadius: 2, boxShadow: '0px 2px 10px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0' }}>
+        {lookupsError && <Alert severity="warning" sx={{ mb: 3 }}>{lookupsError}</Alert>}
+        {submitError && <Alert severity="error" sx={{ mb: 3 }}>{submitError}</Alert>}
         {renderStepContent()}
 
         <Divider sx={{ my: 4 }} />
@@ -323,7 +462,12 @@ export default function AddListingPage() {
             Back
           </Button>
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <Button variant="outlined" sx={{ borderRadius: 2, textTransform: 'none', borderColor: '#e2e8f0', color: '#334155' }}>
+            <Button
+              variant="outlined"
+              disabled={submitting}
+              onClick={() => handleSubmit('DRAFT')}
+              sx={{ borderRadius: 2, textTransform: 'none', borderColor: '#e2e8f0', color: '#334155' }}
+            >
               Save as Draft
             </Button>
             {currentStep < STEPS.length - 1 ? (
@@ -340,10 +484,12 @@ export default function AddListingPage() {
               <Button
                 variant="contained"
                 disableElevation
-                onClick={() => setSubmitted(true)}
+                onClick={() => handleSubmit('APPROVED')}
+                disabled={submitting}
+                startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : undefined}
                 sx={{ borderRadius: 2, textTransform: 'none', bgcolor: '#10b981', px: 3, '&:hover': { bgcolor: '#059669' } }}
               >
-                Publish Listing
+                {submitting ? 'Publishing…' : 'Publish Listing'}
               </Button>
             )}
           </Box>
@@ -355,10 +501,11 @@ export default function AddListingPage() {
 
 // ─── Step 1: Basic Information ────────────────────────────────────────────────
 function StepBasicInfo({
-  form, setField, highlights, highlightInput, setHighlightInput, handleAddHighlight, setHighlights, errors, touched,
+  form, setField, lookups, highlights, highlightInput, setHighlightInput, handleAddHighlight, setHighlights, errors, touched,
 }: {
   form: FormState;
   setField: <K extends keyof FormState>(key: K, val: FormState[K]) => void;
+  lookups: Lookups;
   highlights: string[];
   highlightInput: string;
   setHighlightInput: (v: string) => void;
@@ -367,26 +514,40 @@ function StepBasicInfo({
   errors: ReturnType<typeof getStep1Errors>;
   touched: boolean;
 }) {
-  const CATEGORIES = ['Electronics', 'Furniture', 'Clothing', 'Books', 'Sports', 'Toys', 'Vehicles', 'Other'];
-  const SUBCATEGORIES: Record<string, string[]> = {
-    Electronics: ['Mobile Phones', 'Laptops', 'Tablets', 'Cameras', 'Accessories'],
-    Furniture: ['Sofa', 'Table', 'Chair', 'Bed', 'Wardrobe'],
-    Clothing: ['Men', 'Women', 'Kids', 'Footwear'],
-    Books: ['Fiction', 'Non-Fiction', 'Academic', 'Comics'],
-    Sports: ['Cricket', 'Football', 'Gym Equipment', 'Cycling'],
-    Toys: ['Action Figures', 'Board Games', 'Puzzles'],
-    Vehicles: ['Cars', 'Bikes', 'Scooters', 'Parts'],
-    Other: ['Miscellaneous'],
-  };
-  const BRANDS: Record<string, string[]> = {
-    'Mobile Phones': ['Apple', 'Samsung', 'OnePlus', 'Xiaomi', 'Oppo', 'Vivo', 'Realme', 'Nokia'],
-    'Laptops': ['Dell', 'HP', 'Lenovo', 'Apple', 'Asus', 'Acer', 'MSI'],
-    'Tablets': ['Apple', 'Samsung', 'Lenovo', 'Xiaomi'],
-    'Cameras': ['Canon', 'Nikon', 'Sony', 'Fujifilm'],
-    default: ['Other'],
-  };
-  const subcatOptions = form.category ? SUBCATEGORIES[form.category] || [] : [];
-  const brandOptions = form.subcategory ? (BRANDS[form.subcategory] || BRANDS['default']) : BRANDS['default'];
+  const rootCats = lookups.categories.filter((c) => !c.parentId);
+  const subcatOptions = form.category ? childrenOf(lookups.categories, form.category) : [];
+  // Brands linked to the chosen category / subcategory, plus brands with no category.
+  const brandOptions = lookups.brands.filter(
+    (b) => !b.categoryId || b.categoryId === form.category || (!!form.subcategory && b.categoryId === form.subcategory),
+  );
+
+  // Seller search (any active account can own a listing).
+  const [sellerQuery, setSellerQuery] = useState('');
+  const [sellerOpts, setSellerOpts] = useState<SellerOpt[]>([]);
+  const [sellerLoading, setSellerLoading] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      setSellerLoading(true);
+      try {
+        const res = await usersService.getAll({ take: 20, search: sellerQuery || undefined, status: 'ACTIVE' });
+        const d = res.data?.data;
+        const list: any[] = Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : [];
+        setSellerOpts(
+          list
+            .filter((u) => !(u.roles || []).some((r: any) => ['ADMIN', 'SUPER_ADMIN'].includes(r.role?.name)))
+            .map((u) => ({
+              id: u.id,
+              label: `${`${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Unnamed'} · ${u.email || u.phone || ''}`,
+            })),
+        );
+      } catch {
+        setSellerOpts([]);
+      } finally {
+        setSellerLoading(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [sellerQuery]);
 
   return (
     <Box>
@@ -394,6 +555,28 @@ function StepBasicInfo({
       <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>Provide the basic details about your listing</Typography>
 
       <Grid container spacing={3}>
+        <Grid size={{ xs: 12 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Seller <span style={{ color: '#ef4444' }}>*</span></Typography>
+          <Autocomplete
+            size="small"
+            options={sellerOpts}
+            loading={sellerLoading}
+            filterOptions={(x) => x}
+            value={form.sellerId ? { id: form.sellerId, label: form.sellerLabel } : null}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            onInputChange={(_, v, reason) => { if (reason === 'input') setSellerQuery(v); }}
+            onChange={(_, v) => { setField('sellerId', v?.id || ''); setField('sellerLabel', v?.label || ''); }}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                placeholder="Search seller by name or email"
+                error={touched && !!errors.sellerId}
+                helperText={touched && errors.sellerId ? errors.sellerId : 'The listing will appear under this seller'}
+              />
+            )}
+          />
+        </Grid>
+
         <Grid size={{ xs: 12, sm: 6 }}>
           <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Category <span style={{ color: '#ef4444' }}>*</span></Typography>
           <FormControl fullWidth size="small" error={touched && !!errors.category}>
@@ -404,39 +587,41 @@ function StepBasicInfo({
               sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
             >
               <MenuItem value=""><em>Select category</em></MenuItem>
-              {CATEGORIES.map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+              {rootCats.map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
             </Select>
             {touched && errors.category && <FormHelperText>{errors.category}</FormHelperText>}
           </FormControl>
         </Grid>
 
         <Grid size={{ xs: 12, sm: 6 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Subcategory <span style={{ color: '#ef4444' }}>*</span></Typography>
-          <FormControl fullWidth size="small" disabled={!form.category} error={touched && !!errors.subcategory}>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+            Subcategory {subcatOptions.length > 0 && <span style={{ color: '#ef4444' }}>*</span>}
+          </Typography>
+          <FormControl fullWidth size="small" disabled={!form.category || subcatOptions.length === 0} error={touched && !!errors.subcategory}>
             <Select
               value={form.subcategory}
               displayEmpty
               onChange={e => { setField('subcategory', e.target.value); setField('brand', ''); }}
               sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
             >
-              <MenuItem value=""><em>Select subcategory</em></MenuItem>
-              {subcatOptions.map(s => <MenuItem key={s} value={s}>{s}</MenuItem>)}
+              <MenuItem value=""><em>{form.category && subcatOptions.length === 0 ? 'No subcategories' : 'Select subcategory'}</em></MenuItem>
+              {subcatOptions.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
             </Select>
             {touched && errors.subcategory && <FormHelperText>{errors.subcategory}</FormHelperText>}
           </FormControl>
         </Grid>
 
         <Grid size={{ xs: 12, sm: 6 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Brand <span style={{ color: '#ef4444' }}>*</span></Typography>
-          <FormControl fullWidth size="small" disabled={!form.subcategory} error={touched && !!errors.brand}>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Brand</Typography>
+          <FormControl fullWidth size="small" disabled={!form.category} error={touched && !!errors.brand}>
             <Select
               value={form.brand}
               displayEmpty
               onChange={e => setField('brand', e.target.value)}
               sx={{ borderRadius: 2, bgcolor: '#f8fafc' }}
             >
-              <MenuItem value=""><em>Select brand</em></MenuItem>
-              {brandOptions.map(b => <MenuItem key={b} value={b}>{b}</MenuItem>)}
+              <MenuItem value=""><em>{brandOptions.length === 0 ? 'No brands for this category' : 'Select brand (optional)'}</em></MenuItem>
+              {brandOptions.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
             </Select>
             {touched && errors.brand && <FormHelperText>{errors.brand}</FormHelperText>}
           </FormControl>
@@ -713,7 +898,9 @@ function StepAdditionalInfo({ form, setField, errors, touched }: {
 }
 
 // ─── Step 5: Preview ──────────────────────────────────────────────────────────
-function StepPreview({ form, images, highlights, onSubmit }: { form: FormState; images: string[]; highlights: string[]; onSubmit: () => void }) {
+function StepPreview({ form, images, highlights, lookups }: { form: FormState; images: string[]; highlights: string[]; lookups: Lookups }) {
+  const nameOf = (id: string) => lookups.categories.find((c) => c.id === id)?.name || '';
+  const brandName = lookups.brands.find((b) => b.id === form.brand)?.name || '';
   return (
     <Box>
       <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>Review & Publish</Typography>
@@ -733,9 +920,10 @@ function StepPreview({ form, images, highlights, onSubmit }: { form: FormState; 
         )}
 
         {[
+          { label: 'Seller', value: form.sellerLabel },
           { label: 'Title', value: form.title },
-          { label: 'Category', value: `${form.category} › ${form.subcategory}` },
-          { label: 'Brand', value: `${form.brand}${form.model ? ` – ${form.model}` : ''}` },
+          { label: 'Category', value: [nameOf(form.category), nameOf(form.subcategory)].filter(Boolean).join(' › ') },
+          { label: 'Brand', value: `${brandName}${form.model ? ` – ${form.model}` : ''}` },
           { label: 'Price', value: `${form.currency} ${form.price.toLocaleString()}${form.negotiable ? ' (Negotiable)' : ''}` },
           { label: 'Condition', value: form.condition },
           { label: 'Availability', value: form.availability },

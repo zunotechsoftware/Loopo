@@ -15,6 +15,7 @@ interface Role {
   name: string;
   description: string | null;
   isProtected: boolean;
+  isAdminRole: boolean;
   userCount: number;
   permissions: string[];
 }
@@ -37,7 +38,11 @@ export default function RolesPage() {
   const [nameInput, setNameInput] = useState('');
   const [descriptionInput, setDescriptionInput] = useState('');
   const [enabledPerms, setEnabledPerms] = useState<string[]>([]);
+  const [adminPortalAccess, setAdminPortalAccess] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Role cards whose full permission list is expanded ("+N more" used to be
+  // a plain label with no click handler).
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,7 +76,10 @@ export default function RolesPage() {
     setSelectedRole(role);
     setNameInput(role.name);
     setDescriptionInput(role.description || '');
-    setEnabledPerms([...role.permissions]);
+    // Only permissions that still exist in the catalog can be saved.
+    const known = new Set(permissions.map((p) => p.name));
+    setEnabledPerms(role.permissions.filter((p) => known.size === 0 || known.has(p)));
+    setAdminPortalAccess(role.isAdminRole);
     setActionError(null);
     setOpenDialog(true);
   };
@@ -81,6 +89,7 @@ export default function RolesPage() {
     setNameInput('');
     setDescriptionInput('');
     setEnabledPerms([]);
+    setAdminPortalAccess(false);
     setActionError(null);
     setOpenDialog(true);
   };
@@ -90,29 +99,45 @@ export default function RolesPage() {
   };
 
   const handleSave = async () => {
-    if (!nameInput.trim()) {
+    const name = nameInput.trim().toUpperCase().replace(/\s+/g, '_');
+    if (!name) {
       setActionError('Role name is required.');
+      return;
+    }
+    if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(name)) {
+      setActionError('Role name must start with a letter and use only letters, numbers and underscores (max 50).');
       return;
     }
     setSaving(true);
     setActionError(null);
     try {
       if (selectedRole) {
-        const payload: { name?: string; description?: string; permissionNames?: string[] } = {
+        const payload: { name?: string; description?: string; permissionNames?: string[]; isAdminRole?: boolean } = {
           description: descriptionInput,
         };
         if (!selectedRole.isProtected) {
-          payload.name = nameInput;
+          if (name !== selectedRole.name) payload.name = name;
           payload.permissionNames = enabledPerms;
+          payload.isAdminRole = adminPortalAccess;
         }
         await rolesService.update(selectedRole.id, payload);
       } else {
-        await rolesService.create({ name: nameInput, description: descriptionInput, permissionNames: enabledPerms });
+        await rolesService.create({
+          name,
+          description: descriptionInput,
+          permissionNames: enabledPerms,
+          isAdminRole: adminPortalAccess,
+        });
       }
       setOpenDialog(false);
       await load();
     } catch (err: any) {
-      setActionError(err?.response?.data?.message || 'Failed to save role.');
+      const d = err?.response?.data;
+      setActionError(
+        (Array.isArray(d?.errors) && d.errors.join('. ')) ||
+        (Array.isArray(d?.message) ? d.message.join('. ') : d?.message) ||
+        (err?.response?.status === 403 ? 'You do not have permission to edit roles (roles.update).' : 'Failed to save role.'),
+      );
     } finally {
       setSaving(false);
     }
@@ -163,6 +188,9 @@ export default function RolesPage() {
                         <Lock fontSize="small" sx={{ color: 'text.disabled' }} />
                       </Tooltip>
                     )}
+                    {role.isAdminRole && (
+                      <Chip label="Admin Portal Access" size="small" color="primary" variant="outlined" />
+                    )}
                   </Box>
                   <Box>
                     <IconButton size="small" color="info" onClick={() => handleOpenEdit(role)}><Edit /></IconButton>
@@ -180,11 +208,17 @@ export default function RolesPage() {
                   {role.userCount} user(s) assigned
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
-                  {role.permissions.slice(0, 5).map((p) => (
+                  {(expanded[role.id] ? role.permissions : role.permissions.slice(0, 5)).map((p) => (
                     <Chip key={p} label={p} size="small" variant="outlined" sx={{ fontFamily: 'monospace', fontSize: '0.7rem' }} />
                   ))}
                   {role.permissions.length > 5 && (
-                    <Chip label={`+${role.permissions.length - 5} more`} size="small" color="primary" />
+                    <Chip
+                      label={expanded[role.id] ? 'Show less' : `+${role.permissions.length - 5} more`}
+                      size="small"
+                      color="primary"
+                      clickable
+                      onClick={() => setExpanded((prev) => ({ ...prev, [role.id]: !prev[role.id] }))}
+                    />
                   )}
                   {role.permissions.length === 0 && (
                     <Typography variant="caption" color="text.disabled">No permissions granted</Typography>
@@ -214,6 +248,7 @@ export default function RolesPage() {
                   label="Role Name" fullWidth required
                   value={nameInput} onChange={(e) => setNameInput(e.target.value)}
                   disabled={Boolean(selectedRole?.isProtected)}
+                  helperText="e.g. SUPPORT_AGENT - letters, numbers, underscores"
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
@@ -224,6 +259,25 @@ export default function RolesPage() {
               </Grid>
             </Grid>
 
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={adminPortalAccess}
+                  onChange={(e) => setAdminPortalAccess(e.target.checked)}
+                  disabled={Boolean(selectedRole?.isProtected)}
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="body2">Admin Portal Access</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Lets a user holding this role sign into the admin portal at all - separate from what
+                    permissions they have once inside. Off by default for new roles.
+                  </Typography>
+                </Box>
+              }
+            />
+
             <Divider />
             <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
               Permissions {selectedRole?.isProtected && <Typography component="span" variant="caption" color="text.disabled">(read-only)</Typography>}
@@ -231,9 +285,23 @@ export default function RolesPage() {
 
             {Object.entries(groupedPerms).map(([module, perms]) => (
               <Box key={module}>
-                <Typography variant="overline" color="primary" sx={{ fontWeight: 'bold', mb: 0.5, display: 'block' }}>
-                  {module.toUpperCase()}
-                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Typography variant="overline" color="primary" sx={{ fontWeight: 'bold', display: 'block' }}>
+                    {module.toUpperCase()}
+                  </Typography>
+                  {!selectedRole?.isProtected && (
+                    <Button
+                      size="small"
+                      sx={{ textTransform: 'none', minWidth: 0, py: 0 }}
+                      onClick={() => {
+                        const all = perms.every((p) => enabledPerms.includes(p));
+                        setEnabledPerms((prev) => all ? prev.filter((p) => !perms.includes(p)) : Array.from(new Set([...prev, ...perms])));
+                      }}
+                    >
+                      {perms.every((p) => enabledPerms.includes(p)) ? 'Clear all' : 'Select all'}
+                    </Button>
+                  )}
+                </Box>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, pl: 1 }}>
                   {perms.map((perm) => (
                     <FormControlLabel

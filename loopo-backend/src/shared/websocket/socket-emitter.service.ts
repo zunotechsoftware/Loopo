@@ -30,4 +30,11 @@ export class SocketEmitterService {
     }
     this.server.to(`user:${userId}`).emit(event, payload);
   }
+
+  /** Whether any of this user's connections is currently in `room`. */
+  async isUserInRoom(userId: string, room: string): Promise<boolean> {
+    if (!this.server) return false;
+    const sockets = await this.server.in(`user:${userId}`).fetchSockets();
+    return sockets.some((s) => s.rooms.has(room));
+  }
 }

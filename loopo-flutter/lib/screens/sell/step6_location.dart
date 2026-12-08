@@ -51,12 +51,22 @@ class _LocationScreenState extends State<LocationScreen> {
 
   Future<void> _detectCurrentLocation() async {
     setState(() => _isDetecting = true);
-    final loc = await LocationService().detectCurrentLocation();
+    final service = LocationService();
+    final loc = await service.detectCurrentLocation();
     if (!mounted) return;
-    final city = loc['city'] ?? 'Bangalore';
-    final state = loc['state'] ?? 'Karnataka';
-    final country = loc['country'] ?? 'India';
-    final address = '$city, $state, $country';
+    // A failed detection used to fill in the default city as the item's
+    // location without telling the seller.
+    if (service.lastSource == 'none') {
+      setState(() {
+        _isDetecting = false;
+        _locationError = service.lastError ?? 'Could not detect your location. Please choose it manually.';
+      });
+      return;
+    }
+    final city = loc['city'] ?? '';
+    final state = loc['state'] ?? '';
+    final country = loc['country'] ?? '';
+    final address = [city, state, country].where((v) => v.isNotEmpty).join(', ');
     final lat = LocationService().latitude;
     final lng = LocationService().longitude;
     setState(() {

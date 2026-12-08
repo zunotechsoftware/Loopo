@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { updateSellForm } from '@/redux/slices/sellSlice';
 import { showToast } from '@/redux/slices/uiSlice';
 import { ROUTES } from '@/routes/routes';
+import { INDIAN_CITIES } from '@/utils/cities';
 import { ArrowRight, ArrowLeft, MapPin, Building, Navigation } from 'lucide-react';
 
 export default function SellLocationPage() {
@@ -42,14 +43,11 @@ export default function SellLocationPage() {
               onChange={(e) => dispatch(updateSellForm({ city: e.target.value }))}
               className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-emerald-500 transition-all"
             >
-              <option value="Bangalore">Bangalore, Karnataka</option>
-              <option value="Mumbai">Mumbai, Maharashtra</option>
-              <option value="Delhi">Delhi, NCR</option>
-              <option value="Hyderabad">Hyderabad, Telangana</option>
-              <option value="Chennai">Chennai, Tamil Nadu</option>
-              <option value="Pune">Pune, Maharashtra</option>
-              <option value="Kolkata">Kolkata, West Bengal</option>
-              <option value="Ahmedabad">Ahmedabad, Gujarat</option>
+              {INDIAN_CITIES.map(({ city, state }) => (
+                <option key={city} value={city}>
+                  {city}, {state}
+                </option>
+              ))}
             </select>
           </div>
         </div>

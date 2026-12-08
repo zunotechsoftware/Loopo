@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsArray, IsNumber } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsArray, IsNumber, MinLength, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TicketPriority, TicketStatus, TicketChannel } from '@prisma/client';
 
@@ -86,4 +86,40 @@ export class EscalateTicketDto {
   @IsOptional()
   @IsString()
   reason?: string;
+}
+
+/** Body for POST /support/tickets (a logged-in buyer/seller opening a ticket). */
+export class CreateTicketDto {
+  @ApiProperty({ example: 'Payment not received' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  subject: string;
+
+  @ApiProperty({ example: 'I sold an item but the buyer…' })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(5000)
+  message: string;
+
+  @ApiPropertyOptional({ example: 'Account' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  category?: string;
+
+  @ApiPropertyOptional({ example: 'iPhone 13 listing' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  relatedProductName?: string;
+}
+
+/** Body for POST /support/tickets/:id/reply from the ticket owner. */
+export class UserReplyTicketDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(5000)
+  message: string;
 }

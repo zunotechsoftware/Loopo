@@ -132,6 +132,20 @@ class ApiConfig {
       '$baseUrl$productsEndpoint/$id/resume';
   static String archiveProductUrl(String id) =>
       '$baseUrl$productsEndpoint/$id/archive';
+  static String soldProductUrl(String id) =>
+      '$baseUrl$productsEndpoint/$id/sold';
+  static String productImageUploadUrlUrl(String productId) =>
+      '$baseUrl$productsEndpoint/$productId/images/upload-url';
+  static String productImageDirectUploadUrl(String productId) =>
+      '$baseUrl$productsEndpoint/$productId/images/upload';
+  static String productImageDeleteUrl(String imageId) =>
+      '$baseUrl$productsEndpoint/images/$imageId';
+  static String get kycDirectUploadUrl => '$baseUrl$kycEndpoint/upload';
+  static String get supportTicketsUrl => '$baseUrl/support/tickets';
+  static String supportTicketUrl(String id) => '$baseUrl/support/tickets/$id';
+  static String supportTicketReplyUrl(String id) => '$baseUrl/support/tickets/$id/reply';
+  static String productImagesUrl(String productId) =>
+      '$baseUrl$productsEndpoint/$productId/images';
   static String conversationMessagesUrl(String conversationId) =>
       '$chatMessagesUrl?conversationId=$conversationId';
   static String notificationReadUrl(String id) => '$notificationsUrl/$id/read';

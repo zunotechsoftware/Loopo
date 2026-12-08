@@ -6,7 +6,8 @@ import { Camera, CheckCircle2, ArrowRight, ArrowLeft, Upload, MapPin, Tag, Trash
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { setActiveTab } from '@/redux/slices/navigationSlice';
 import { showToast, setAuthModalOpen } from '@/redux/slices/uiSlice';
-import { createProductThunk, updateProductThunk, fetchProductsThunk } from '@/redux/slices/productsSlice';
+import { createProductThunk, updateProductThunk, fetchProductsThunk, fetchProductByIdThunk } from '@/redux/slices/productsSlice';
+import { productsApi } from '@/services/productsApi';
 import { fetchMyAdsThunk } from '@/redux/slices/myAdsSlice';
 import { getAuthToken } from '@/services/apiClient';
 import CustomSelect from '@/components/ui/CustomSelect';
@@ -227,9 +228,25 @@ export default function SellFlowView({ listingId, initialProduct }: SellFlowView
           })
         )
           .unwrap()
-          .then(() => {
+          .then(async () => {
+            // Photos used to be ignored entirely when editing: newly added
+            // photos were never uploaded and removed ones never deleted.
+            const records = initialProduct?.imageRecords || [];
+            const removed = records.filter((r) => !images.includes(r.url));
+            const added = images.filter((img) => img.startsWith('data:'));
+            let failed = 0;
+            for (const r of removed) {
+              if (!(await productsApi.deleteProductImage(r.id))) failed++;
+            }
+            if (added.length > 0) {
+              const kept = images.length - added.length;
+              const res = await productsApi.uploadProductImages(listingId, added, kept);
+              failed += res.failed;
+            }
+            // Re-fetch so the detail page shows the real current photos.
+            await dispatch(fetchProductByIdThunk(listingId));
             setIsSubmitting(false);
-            dispatch(showToast('Listing updated! 🎉'));
+            dispatch(showToast(failed > 0 ? `Listing updated, but ${failed} photo change(s) failed.` : 'Listing updated! 🎉'));
             dispatch(fetchMyAdsThunk());
             router.push(ROUTES.LISTING_DETAIL(listingId));
           })
@@ -252,9 +269,18 @@ export default function SellFlowView({ listingId, initialProduct }: SellFlowView
         })
       )
         .unwrap()
-        .then(() => {
+        .then(async (created) => {
+          // Photos were never uploaded from this flow either.
+          let failed = 0;
+          if (images.length > 0 && created?.id) {
+            ({ failed } = await productsApi.uploadProductImages(created.id, images.filter((img) => img.startsWith('data:'))));
+          }
           setIsSubmitting(false);
-          dispatch(showToast('Listing published to DB! 🎉'));
+          dispatch(showToast(
+            failed > 0
+              ? `Listing submitted, but ${failed} photo(s) failed to upload. Add them again from Edit.`
+              : 'Listing submitted for review! It goes live once approved.'
+          ));
           resetForm();
           dispatch(fetchMyAdsThunk());
           dispatch(fetchProductsThunk({}));

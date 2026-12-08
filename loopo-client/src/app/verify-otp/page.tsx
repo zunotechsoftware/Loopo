@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import MainLayout from '@/components/layout/MainLayout';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
+import { useHasMounted } from '@/hooks/useHasMounted';
 import { sendPhoneOtpThunk, verifyPhoneOtpThunk, clearAuthError } from '@/redux/slices/authSlice';
 import { showToast } from '@/redux/slices/uiSlice';
 import { ShieldCheck, ArrowRight, Loader2 } from 'lucide-react';
@@ -18,7 +19,13 @@ function VerifyOtpContent() {
   const redirectPath = searchParams.get('redirect') || ROUTES.HOME;
 
   const dispatch = useAppDispatch();
-  const { loading, error } = useAppSelector((state) => state.auth);
+  const { loading: authLoading, error: authError } = useAppSelector((state) => state.auth);
+  // This content hydrates inside a Suspense boundary, after the app's
+  // startup auth check has already flipped `loading`; reading it directly
+  // made the client HTML differ from the server's (hydration mismatch).
+  const hasMounted = useHasMounted();
+  const loading = hasMounted && authLoading;
+  const error = hasMounted ? authError : null;
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [sending, setSending] = useState(false);
   const [secondsRemaining, setSecondsRemaining] = useState(0);

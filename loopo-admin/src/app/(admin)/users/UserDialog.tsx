@@ -37,6 +37,7 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [roles, setRoles] = useState<{ id: string; name: string }[]>([]);
 
   // Load the real role list (including any custom roles created under
@@ -75,30 +76,64 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
       });
     }
     setError(null);
+    setFieldErrors({});
   }, [open, user]);
 
   const handleChange = (field: string) => (e: any) => {
     setFormData((prev) => ({ ...prev, [field]: e.target.value }));
+    // Clear that field's error as soon as the user edits it.
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  // Field-level validation. Previously only the browser's `required` check
+  // ran, so whitespace-only names, malformed phone numbers and bad emails
+  // reached the API and came back as a generic "Validation failed".
+  const validate = (): boolean => {
+    const e: Record<string, string> = {};
+    const name = /^[A-Za-z][A-Za-z .'-]*$/;
+    if (!formData.firstName.trim()) e.firstName = 'First name is required';
+    else if (formData.firstName.trim().length < 2) e.firstName = 'At least 2 characters';
+    else if (!name.test(formData.firstName.trim())) e.firstName = 'Letters, spaces, . \' - only';
+    if (!formData.lastName.trim()) e.lastName = 'Last name is required';
+    else if (!name.test(formData.lastName.trim())) e.lastName = 'Letters, spaces, . \' - only';
+    if (!formData.email.trim()) e.email = 'Email is required';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(formData.email.trim())) e.email = 'Enter a valid email address';
+    if (formData.phone.trim() && !/^\+?[0-9]{10,15}$/.test(formData.phone.trim().replace(/[\s-]/g, ''))) {
+      e.phone = 'Enter 10-15 digits, optionally starting with +';
+    }
+    if (!isEditing) {
+      if (!formData.password) e.password = 'Password is required';
+      else if (formData.password.length < 8) e.password = 'Minimum 8 characters';
+      else if (!/[A-Za-z]/.test(formData.password) || !/[0-9]/.test(formData.password)) {
+        e.password = 'Use at least one letter and one number';
+      }
+    }
+    if (!formData.role) e.role = 'Select a role';
+    setFieldErrors(e);
+    return Object.keys(e).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validate()) return;
     setLoading(true);
     setError(null);
 
     try {
       const payload: any = {
-        firstName: formData.firstName,
-        lastName: formData.lastName,
-        email: formData.email,
-        phone: formData.phone || undefined,
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phone: formData.phone.trim() ? formData.phone.trim().replace(/[\s-]/g, '') : undefined,
         roles: [formData.role],
       };
 
       if (!isEditing) {
-        if (!formData.password || formData.password.length < 8) {
-          throw new Error("Password must be at least 8 characters");
-        }
         payload.password = formData.password;
         await usersService.create(payload);
       } else {
@@ -108,7 +143,12 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
       onSaved();
       onClose();
     } catch (err: any) {
-      setError(err?.response?.data?.message ?? err.message ?? 'An error occurred');
+      const data = err?.response?.data;
+      setError(
+        (Array.isArray(data?.errors) && data.errors.length > 0 && data.errors.join('. ')) ||
+        (Array.isArray(data?.message) ? data.message.join('. ') : data?.message) ||
+        err.message || 'An error occurred',
+      );
     } finally {
       setLoading(false);
     }
@@ -120,7 +160,7 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
         {isEditing ? 'Edit User' : 'Add New User'}
       </DialogTitle>
       
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
           {error && <Alert severity="error">{error}</Alert>}
           
@@ -132,6 +172,9 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
               size="small"
               value={formData.firstName}
               onChange={handleChange('firstName')}
+              error={!!fieldErrors.firstName}
+              helperText={fieldErrors.firstName}
+              slotProps={{ htmlInput: { maxLength: 50 } }}
             />
             <TextField
               label="Last Name"
@@ -140,6 +183,9 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
               size="small"
               value={formData.lastName}
               onChange={handleChange('lastName')}
+              error={!!fieldErrors.lastName}
+              helperText={fieldErrors.lastName}
+              slotProps={{ htmlInput: { maxLength: 50 } }}
             />
           </Box>
           
@@ -151,6 +197,8 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
             size="small"
             value={formData.email}
             onChange={handleChange('email')}
+            error={!!fieldErrors.email}
+            helperText={fieldErrors.email}
           />
           
           <TextField
@@ -159,6 +207,9 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
             size="small"
             value={formData.phone}
             onChange={handleChange('phone')}
+            placeholder="+919876543210"
+            error={!!fieldErrors.phone}
+            helperText={fieldErrors.phone || 'Optional'}
           />
           
           {!isEditing && (
@@ -170,7 +221,8 @@ export default function UserDialog({ open, onClose, onSaved, user }: UserDialogP
               size="small"
               value={formData.password}
               onChange={handleChange('password')}
-              helperText="Minimum 8 characters"
+              error={!!fieldErrors.password}
+              helperText={fieldErrors.password || 'Minimum 8 characters, with a letter and a number'}
             />
           )}
 

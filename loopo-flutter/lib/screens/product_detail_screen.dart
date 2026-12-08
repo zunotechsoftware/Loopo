@@ -480,6 +480,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final sellerId = product['seller'] is Map
         ? product['seller']['id']?.toString()
         : null;
+    // The seller viewing their own listing must not see Chat / Make Offer /
+    // Report - the backend rejects all of them ("Bad Request").
+    final isOwnListing = sellerId != null && sellerId == AuthSession.userId;
     final sellerName = product['seller'] is Map
         ? '${product['seller']['firstName'] ?? ''} ${product['seller']['lastName'] ?? ''}'
               .trim()
@@ -1042,6 +1045,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      if (!isOwnListing)
                       Center(
                         child: TextButton.icon(
                           onPressed: () {
@@ -1095,7 +1099,24 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   ),
                 ],
               ),
-              child: Row(
+              child: isOwnListing
+                  ? Row(
+                      children: [
+                        const Icon(Icons.storefront_outlined, color: AppColors.appGreen),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text(
+                            'This is your listing. Buyers can chat with you and make offers here.',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Back', style: TextStyle(color: AppColors.appGreen, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    )
+                  : Row(
                 children: [
                   if (negotiable) ...[
                     Expanded(

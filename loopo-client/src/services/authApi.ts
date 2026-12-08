@@ -57,6 +57,10 @@ export const authApi = {
     return apiClient.post('/auth/forgot-password', { email });
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<ApiResponse<any>> {
+    return apiClient.post('/auth/change-password', { currentPassword, newPassword });
+  },
+
   async verifyPhoneOtp(phone: string, otp: string): Promise<ApiResponse<any>> {
     return apiClient.post('/auth/verify-phone-otp', { phone, otp });
   },

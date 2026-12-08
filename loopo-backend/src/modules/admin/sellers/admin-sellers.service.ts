@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../../shared/database/prisma.service';
-import { AdminSellerQueryDto } from './dto/admin-seller.dto';
+import { AdminSellerQueryDto, CreateAdminSellerDto, UpdateAdminSellerDto } from './dto/admin-seller.dto';
 import { KycStatus } from '@prisma/client';
 
 @Injectable()
@@ -139,6 +140,71 @@ export class AdminSellersService {
         trustScore: {
           increment: 15.0,
         },
+      },
+    });
+  }
+
+  /** "Add Seller" in the admin portal. The button previously had no handler
+   * and there was no endpoint behind it. */
+  async createSeller(adminId: string, dto: CreateAdminSellerDto) {
+    const email = dto.email.trim().toLowerCase();
+    const displayName = `${dto.firstName.trim()} ${dto.lastName?.trim() || ''}`.trim();
+
+    let user = await this.prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' }, deletedAt: null },
+      include: { sellerProfile: true },
+    });
+
+    if (user?.sellerProfile) {
+      throw new ConflictException('This user is already a seller.');
+    }
+
+    if (!user) {
+      if (!dto.password) {
+        throw new BadRequestException('A password is required to create a new seller account.');
+      }
+      if (dto.phone) {
+        const phoneTaken = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+        if (phoneTaken) throw new ConflictException('A user with this phone number already exists.');
+      }
+      const userRole = await this.prisma.role.findFirst({ where: { name: 'USER', deletedAt: null } });
+      user = await this.prisma.user.create({
+        data: {
+          email,
+          firstName: dto.firstName.trim(),
+          lastName: dto.lastName?.trim() || null,
+          phone: dto.phone || null,
+          password: await bcrypt.hash(dto.password, 12),
+          status: 'ACTIVE',
+          provider: 'LOCAL',
+          isEmailVerified: true,
+          createdBy: adminId,
+          roles: userRole ? { create: { roleId: userRole.id, createdBy: adminId } } : undefined,
+        },
+        include: { sellerProfile: true },
+      });
+    }
+
+    const profile = await this.prisma.sellerProfile.create({
+      data: {
+        userId: user.id,
+        displayName: displayName || user.email || 'Seller',
+        storeName: dto.storeName?.trim() || null,
+        bio: dto.bio?.trim() || null,
+      },
+    });
+    return this.getSellerById(profile.id);
+  }
+
+  async updateSeller(id: string, dto: UpdateAdminSellerDto) {
+    await this.getSellerById(id);
+    return this.prisma.sellerProfile.update({
+      where: { id },
+      data: {
+        ...(dto.displayName !== undefined && { displayName: dto.displayName.trim() }),
+        ...(dto.storeName !== undefined && { storeName: dto.storeName.trim() || null }),
+        ...(dto.bio !== undefined && { bio: dto.bio.trim() || null }),
+        ...(dto.verificationStatus !== undefined && { verificationStatus: dto.verificationStatus }),
       },
     });
   }

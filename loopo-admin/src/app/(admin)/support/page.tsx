@@ -70,130 +70,6 @@ export interface SupportTicket {
   lastReply: string;
 }
 
-const AGENTS = ['Support Agent A', 'Admin User', 'Support Specialist B', 'Manager C'];
-
-const USERS = [
-  { name: 'Rahul Sharma', email: 'rahul.sharma@email.com', phone: '+91 98765 43210' },
-  { name: 'Priya Patel', email: 'priya.patel@email.com', phone: '+91 91234 56789' },
-  { name: 'Amit Kumar', email: 'amit.kumar@email.com', phone: '+91 88776 65544' },
-  { name: 'Sneha Reddy', email: 'sneha.reddy@email.com', phone: '+91 99887 76655' },
-  { name: 'Vikram Singh', email: 'vikram.singh@email.com', phone: '+91 97654 32109' },
-  { name: 'Neha Verma', email: 'neha.verma@email.com', phone: '+91 96543 21098' },
-  { name: 'Arjun Mehta', email: 'arjun.mehta@email.com', phone: '+91 95432 10987' },
-  { name: 'Kavya Nair', email: 'kavya.nair@email.com', phone: '+91 94321 09876' },
-  { name: 'Rohit Das', email: 'rohit.das@email.com', phone: '+91 93210 98765' },
-  { name: 'Ananya Joshi', email: 'ananya.joshi@email.com', phone: '+91 92109 87654' },
-  { name: 'Sanjay Gupta', email: 'sanjay.gupta@email.com', phone: '+91 91098 76543' },
-  { name: 'Deepa Krishnan', email: 'deepa.k@email.com', phone: '+91 90987 65432' },
-  { name: 'Vijay Chawla', email: 'vijay.chawla@email.com', phone: '+91 89876 54321' },
-  { name: 'Meera Sen', email: 'meera.sen@email.com', phone: '+91 88765 43210' },
-  { name: 'Karthik Raja', email: 'karthik.raja@email.com', phone: '+91 87654 32109' },
-  { name: 'Pooja Hegde', email: 'pooja.hegde@email.com', phone: '+91 86543 21098' }
-];
-
-const CATEGORIES = ['Listings', 'Payments', 'Refunds', 'Technical', 'Account', 'Payouts', 'Orders'];
-const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
-const STATUSES = ['Open', 'Pending', 'Resolved', 'Closed'] as const;
-const CHANNELS = ['Email', 'Chat', 'Web', 'Phone'] as const;
-
-const SUBJECTS_BY_CATEGORY: Record<string, string[]> = {
-  Listings: [
-    'Image upload limit exceeded error',
-    'Listing rejected without clear reason',
-    'Cannot edit active product listing details',
-    'Listing description formatting is broken',
-    'Item details not showing under Mobiles category'
-  ],
-  Payments: [
-    'Payment completed but status still Escrow Pending',
-    'Bank account verification pending for 3 days',
-    'Double debited for subscription boost package',
-    'Invoice not received for order #ORD-2831',
-    'Failed payment message on checkout screen'
-  ],
-  Refunds: [
-    'Refund not processed for canceled order',
-    'Canceled booking refund timeline inquiry',
-    'Refund transaction reference missing',
-    'Wrong refund amount credited to bank card',
-    'Dispute refund request for order #ORD-1229'
-  ],
-  Technical: [
-    'Login page loops and doesn\'t redirect',
-    'App crashes frequently on camera capture',
-    'Push notifications not delivering on Android',
-    'Profile image upload throws server error 500',
-    'Search bar filter results are unresponsive'
-  ],
-  Account: [
-    'Seller account suspension appeal',
-    'Reset password verification email not received',
-    'Update profile mobile number request',
-    'Verify business tax registration document',
-    'Close account and delete user profile data'
-  ],
-  Payouts: [
-    'Seller payout delayed for completed orders',
-    'Payout bank details update failing',
-    'Commission fee structure question',
-    'Missing payout settlement statement for May',
-    'Minimum payout threshold limits check'
-  ],
-  Orders: [
-    'Item received is not as described in listing',
-    'Courier partner tracking status update request',
-    'Cancel order request for #ORD-12932',
-    'Delivery address incorrect after order confirmation',
-    'Buyer claims package not received but marked delivered'
-  ]
-};
-
-function seedTickets(): SupportTicket[] {
-  const tickets: SupportTicket[] = [];
-  for (let i = 0; i < 150; i++) {
-    const idNum = 1254 - i;
-    const ticketId = `#TKT-000${idNum}`;
-    const user = USERS[i % USERS.length];
-    const category = CATEGORIES[i % CATEGORIES.length];
-    const subjects = SUBJECTS_BY_CATEGORY[category];
-    const subject = subjects[i % subjects.length];
-    const priority = PRIORITIES[i % PRIORITIES.length];
-    const status = STATUSES[i % STATUSES.length];
-    const channel = CHANNELS[i % CHANNELS.length];
-    const assignedAgent = AGENTS[i % AGENTS.length];
-    
-    const day = 12 - Math.floor(i / 13);
-    const hour = (10 + (i * 7)) % 12 || 12;
-    const min = (15 + (i * 9)) % 60;
-    const ampm = i % 2 === 0 ? 'AM' : 'PM';
-    const dayStr = day < 10 ? `0${day}` : `${day}`;
-    const minStr = min < 10 ? `0${min}` : `${min}`;
-    const createdOn = `${dayStr} May 2024, ${hour}:${minStr} ${ampm}`;
-    
-    const replyMin = (min + 15) % 60;
-    const replyHour = replyMin < min ? (hour + 1) % 12 || 12 : hour;
-    const replyMinStr = replyMin < 10 ? `0${replyMin}` : `${replyMin}`;
-    const lastReply = `${dayStr} May 2024, ${replyHour}:${replyMinStr} ${ampm}`;
-    
-    tickets.push({
-      id: ticketId,
-      userName: user.name,
-      userEmail: user.email,
-      userPhone: user.phone,
-      assignedAgent,
-      subject,
-      category,
-      priority,
-      status,
-      channel,
-      createdOn,
-      lastReply
-    });
-  }
-  return tickets;
-}
-
-const MOCK_TICKETS = seedTickets();
 
 const StatCard = ({ title, value, percentage, subText, icon, color }: any) => (
   <Card sx={{ flex: 1, p: 2.5, display: 'flex', alignItems: 'center', gap: 2, borderRadius: 3, boxShadow: 'none', border: '1px solid #e2e8f0', bgcolor: 'white' }}>
@@ -257,69 +133,46 @@ export default function SupportTicketsPage() {
   const router = useRouter();
 
   // Dynamic synchronized tickets state
-  const [tickets, setTickets] = useState<SupportTicket[]>(MOCK_TICKETS);
+  // Real tickets only. This used to start from (and fall back to) 150
+  // generated mock tickets whenever the API returned nothing, so tickets
+  // users actually submitted were indistinguishable from fake ones.
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingTickets, setLoadingTickets] = useState(true);
 
   // Sync tickets with PostgreSQL backend or localStorage fallback
   const syncTickets = useCallback(async () => {
     try {
-      const res = await supportTicketsService.getAll({ take: 150 });
-      if (res.data?.data && Array.isArray(res.data.data) && res.data.data.length > 0) {
-        const mapped: SupportTicket[] = res.data.data.map((t: any) => ({
-          id: t.ticketNumber.startsWith('#') ? t.ticketNumber : `#${t.ticketNumber}`,
-          userName: t.userName,
-          userEmail: t.userEmail,
-          userPhone: t.userPhone || '+91 98765 43210',
-          assignedAgent: t.assignedAgent || 'Support Agent A',
-          subject: t.subject,
-          category: t.category,
-          priority: t.priority === 'HIGH' ? 'High' : t.priority === 'URGENT' ? 'Urgent' : t.priority === 'LOW' ? 'Low' : 'Medium',
-          status: t.status === 'IN_PROGRESS' ? 'Pending' : t.status === 'WAITING_FOR_USER' ? 'Pending' : t.status === 'RESOLVED' ? 'Resolved' : t.status === 'CLOSED' ? 'Closed' : 'Open',
-          channel: t.channel === 'EMAIL' ? 'Email' : t.channel === 'CHAT' ? 'Chat' : t.channel === 'PHONE' ? 'Phone' : 'Web',
-          createdOn: new Date(t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }),
-          lastReply: new Date(t.lastReplyAt || t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
-        }));
-        setTickets(mapped);
-        return;
-      }
-    } catch (e) {
-      console.warn('Backend API request fallback to local sync:', e);
-    }
-
-    if (typeof window === 'undefined') return;
-    try {
-      const updatedList = MOCK_TICKETS.map(t => {
-        const key = `loopo_support_ticket_${t.id.replace('#', '')}`;
-        const saved = localStorage.getItem(key);
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved);
-            if (parsed.ticket) {
-              return {
-                ...t,
-                status: parsed.ticket.status || t.status,
-                priority: parsed.ticket.priority || t.priority,
-                assignedAgent: parsed.assignee || parsed.ticket.assignedAgent || t.assignedAgent
-              };
-            }
-          } catch (e) {
-            // ignore
-          }
-        }
-        return t;
-      });
-      setTickets(updatedList);
-    } catch (e) {
-      console.warn('Error reading localStorage for tickets:', e);
+      const res = await supportTicketsService.getAll({ take: 500 });
+      const list: any[] = Array.isArray(res.data?.data) ? res.data.data : [];
+      const mapped: SupportTicket[] = list.map((t: any) => ({
+        id: t.ticketNumber.startsWith('#') ? t.ticketNumber : `#${t.ticketNumber}`,
+        userName: t.userName,
+        userEmail: t.userEmail,
+        userPhone: t.userPhone || '—',
+        assignedAgent: t.assignedAgent || 'Unassigned',
+        subject: t.subject,
+        category: t.category,
+        priority: t.priority === 'HIGH' ? 'High' : t.priority === 'URGENT' ? 'Urgent' : t.priority === 'LOW' ? 'Low' : 'Medium',
+        status: t.status === 'IN_PROGRESS' ? 'Pending' : t.status === 'WAITING_FOR_USER' ? 'Pending' : t.status === 'RESOLVED' ? 'Resolved' : t.status === 'CLOSED' ? 'Closed' : 'Open',
+        channel: t.channel === 'EMAIL' ? 'Email' : t.channel === 'CHAT' ? 'Chat' : t.channel === 'PHONE' ? 'Phone' : 'Web',
+        createdOn: new Date(t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }),
+        lastReply: new Date(t.lastReplyAt || t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+      }));
+      setTickets(mapped);
+      setLoadError(null);
+    } catch (e: any) {
+      setLoadError(e?.response?.status === 403 ? 'You do not have permission to view support tickets.' : 'Could not load support tickets. Is the backend reachable?');
+    } finally {
+      setLoadingTickets(false);
     }
   }, []);
 
   useEffect(() => {
     syncTickets();
     window.addEventListener('focus', syncTickets);
-    window.addEventListener('storage', syncTickets);
     return () => {
       window.removeEventListener('focus', syncTickets);
-      window.removeEventListener('storage', syncTickets);
     };
   }, [syncTickets]);
 
@@ -491,7 +344,8 @@ export default function SupportTicketsPage() {
           <Card sx={{ p: 3, borderRadius: 4, boxShadow: 'none', border: '1px solid #e2e8f0', bgcolor: 'white' }}>
             
             {/* Filter Bar */}
-            <Box sx={{ display: 'flex', gap: 1.5, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
+            {loadError && <Alert severity="error" sx={{ mb: 2 }}>{loadError}</Alert>}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)', xl: 'repeat(5, 1fr) auto' }, gap: 1.5, mb: 3, alignItems: 'center' }}>
               {/* Search Box */}
               <TextField
                 size="small"
@@ -503,11 +357,11 @@ export default function SupportTicketsPage() {
                     startAdornment: <Search sx={{ color: '#94a3b8', fontSize: 18, mr: 0.5 }} />
                   }
                 }}
-                sx={{ flexGrow: 1, minWidth: 260, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+                sx={{ gridColumn: '1 / -1', '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
               />
 
               {/* Status Select */}
-              <FormControl size="small" sx={{ minWidth: 120 }}>
+              <FormControl size="small" fullWidth>
                 <Select
                   value={statusFilter}
                   onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
@@ -522,25 +376,21 @@ export default function SupportTicketsPage() {
               </FormControl>
 
               {/* Category Select */}
-              <FormControl size="small" sx={{ minWidth: 140 }}>
+              <FormControl size="small" fullWidth>
                 <Select
                   value={categoryFilter}
                   onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
                   sx={{ borderRadius: 2 }}
                 >
                   <MenuItem value="All Categories">All Categories</MenuItem>
-                  <MenuItem value="Listings">Listings</MenuItem>
-                  <MenuItem value="Payments">Payments</MenuItem>
-                  <MenuItem value="Refunds">Refunds</MenuItem>
-                  <MenuItem value="Technical">Technical</MenuItem>
-                  <MenuItem value="Account">Account</MenuItem>
-                  <MenuItem value="Payouts">Payouts</MenuItem>
-                  <MenuItem value="Orders">Orders</MenuItem>
+                  {Array.from(new Set(tickets.map((t) => t.category))).sort().map((c) => (
+                    <MenuItem key={c} value={c}>{c}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
               {/* Priority Select */}
-              <FormControl size="small" sx={{ minWidth: 130 }}>
+              <FormControl size="small" fullWidth>
                 <Select
                   value={priorityFilter}
                   onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
@@ -555,7 +405,7 @@ export default function SupportTicketsPage() {
               </FormControl>
 
               {/* Channel Select */}
-              <FormControl size="small" sx={{ minWidth: 130 }}>
+              <FormControl size="small" fullWidth>
                 <Select
                   value={channelFilter}
                   onChange={(e) => { setChannelFilter(e.target.value); setPage(1); }}
@@ -570,17 +420,16 @@ export default function SupportTicketsPage() {
               </FormControl>
 
               {/* Agent Select */}
-              <FormControl size="small" sx={{ minWidth: 140 }}>
+              <FormControl size="small" fullWidth>
                 <Select
                   value={agentFilter}
                   onChange={(e) => { setAgentFilter(e.target.value); setPage(1); }}
                   sx={{ borderRadius: 2 }}
                 >
                   <MenuItem value="All Agents">All Agents</MenuItem>
-                  <MenuItem value="Support Agent A">Support Agent A</MenuItem>
-                  <MenuItem value="Admin User">Admin User</MenuItem>
-                  <MenuItem value="Support Specialist B">Support Specialist B</MenuItem>
-                  <MenuItem value="Manager C">Manager C</MenuItem>
+                  {Array.from(new Set(tickets.map((t) => t.assignedAgent))).sort().map((a) => (
+                    <MenuItem key={a} value={a}>{a}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
@@ -613,7 +462,7 @@ export default function SupportTicketsPage() {
                   {filteredTickets.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={10} align="center" sx={{ py: 6, color: '#94a3b8' }}>
-                        No support tickets found matching current filters
+                        {loadingTickets ? 'Loading tickets…' : tickets.length === 0 ? 'No support tickets yet.' : 'No support tickets found matching current filters'}
                       </TableCell>
                     </TableRow>
                   ) : (

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_session.dart';
@@ -195,4 +196,75 @@ class ProductService {
       body['message'] ?? 'Failed to resume listing (${response.statusCode})',
     );
   }
+
+  /// Mark a listing as sold via the real dedicated endpoint. `updateListing`
+  /// (a plain PUT) can never do this: the backend's UpdateProductDto has no
+  /// `status` field and the global validation pipe (whitelist +
+  /// forbidNonWhitelisted) rejects any request that includes one.
+  Future<Map<String, dynamic>> markAsSold(String id) async {
+    final response = await ApiClient.patch(
+      Uri.parse(ApiConfig.soldProductUrl(id)),
+    );
+
+    final body = jsonDecode(response.body);
+    if (response.statusCode == 200) {
+      return body['data'] as Map<String, dynamic>;
+    }
+    throw Exception(
+      body['message'] ?? 'Failed to mark listing as sold (${response.statusCode})',
+    );
+  }
+
+  /// Uploads one already-selected photo to a real, already-created listing:
+  /// requests a presigned S3 upload URL, PUTs the file directly to storage,
+  /// then registers the resulting image against the listing. Mirrors
+  /// KycService.uploadDocumentImage's real signed-URL flow - the sell flow
+  /// previously never called any of this, so every published listing had
+  /// zero images on the server despite the review step showing photo
+  /// thumbnails.
+  Future<Map<String, dynamic>> uploadProductImage(
+    String productId,
+    File file, {
+    int sortOrder = 0,
+  }) async {
+    final fileName = file.path.split(Platform.pathSeparator).last;
+    final ext = fileName.contains('.')
+        ? fileName.split('.').last.toLowerCase()
+        : 'jpg';
+    final mimeType = switch (ext) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => 'image/jpeg',
+    };
+    final bytes = await file.readAsBytes();
+
+    // Uploaded and attached in one step through our API
+    // (POST /products/:id/images/upload) instead of PUTting to an S3
+    // presigned URL from the device.
+    final response = await ApiClient.multipart(
+      Uri.parse(ApiConfig.productImageDirectUploadUrl(productId)),
+      fileField: 'file',
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+      fields: {'sortOrder': '$sortOrder'},
+    );
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return body['data'] as Map<String, dynamic>;
+    }
+    throw Exception(
+      body['message'] ?? 'Failed to upload photo (${response.statusCode})',
+    );
+  }
+
+  /// Removes one photo from a listing (DELETE /products/images/:id).
+  Future<void> deleteProductImage(String imageId) async {
+    final response = await ApiClient.delete(Uri.parse(ApiConfig.productImageDeleteUrl(imageId)))
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw Exception('Failed to remove photo (${response.statusCode})');
+    }
+  }
+
 }

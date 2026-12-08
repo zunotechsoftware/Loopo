@@ -1,4 +1,5 @@
-import { Controller, Post, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
+import { Controller, Post, Delete, Body, Param, UseGuards, Request, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { ProductsService } from '../services/products.service';
@@ -68,14 +69,46 @@ export class ProductMediaController {
   async attachImage(
     @Param('id') productId: string,
     @Body() dto: AttachMediaDto,
+    @Request() req: any,
   ) {
     const image = await this.productsService.attachImage(
       productId,
       dto.fileUrl,
       dto.fileKey,
       dto.sortOrder || 0,
+      // Admins may attach photos to listings they create for a seller.
+      (req.user.roles || []).some((r: string) => r === 'SUPER_ADMIN' || r === 'ADMIN') ? undefined : req.user.id,
     );
     return { message: 'Image attached successfully', data: image };
+  }
+
+  /** Uploads a listing photo through the API (multipart field `file`,
+   * optional `sortOrder`) and attaches it in one step. Avoids the browser
+   * PUT-to-S3 step of the presigned flow, which fails silently whenever the
+   * bucket has no CORS rule for the site's origin. */
+  @Post('products/:id/images/upload')
+  @LogAudit('UPLOAD_PRODUCT_IMAGE', 'Product')
+  @ApiOperation({ summary: 'Upload and attach a listing photo via the API' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  async uploadImage(
+    @Param('id') productId: string,
+    @UploadedFile() file: any,
+    @Body('sortOrder') sortOrder: string,
+    @Request() req: any,
+  ) {
+    if (!file) throw new BadRequestException('No file was uploaded');
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
+      throw new BadRequestException('Only JPEG, PNG, and WEBP images are supported.');
+    }
+    const isAdmin = (req.user.roles || []).some((r: string) => r === 'SUPER_ADMIN' || r === 'ADMIN');
+    const image = await this.productsService.uploadAndAttachImage(
+      productId,
+      file,
+      Number(sortOrder) || 0,
+      req.user.id,
+      isAdmin,
+    );
+    return { message: 'Image uploaded successfully', data: image };
   }
 
   @Delete('products/images/:id')

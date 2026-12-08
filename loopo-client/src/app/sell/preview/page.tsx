@@ -85,15 +85,17 @@ export default function SellPreviewPage() {
         // real id (the backend's media pipeline is per-listing: presign,
         // PUT to S3, then register). Best-effort: a failed photo doesn't
         // block the listing itself from being published.
+        let failed = 0;
         if (formData.images.length > 0) {
-          const { failed } = await productsApi.uploadProductImages(listingId, formData.images);
-          if (failed > 0) {
-            dispatch(showToast(`Listing published, but ${failed} photo${failed > 1 ? 's' : ''} failed to upload.`));
-          }
+          ({ failed } = await productsApi.uploadProductImages(listingId, formData.images));
         }
 
         dispatch(setSubmitting(false));
-        dispatch(showToast('Listing published successfully! 🎉'));
+        dispatch(showToast(
+          failed > 0
+            ? `Listing submitted, but ${failed} photo${failed > 1 ? 's' : ''} failed to upload. Add them again from Edit.`
+            : 'Listing submitted for review! 🎉'
+        ));
         router.push(ROUTES.SELL_SUCCESS);
       } else {
         dispatch(setSubmitting(false));

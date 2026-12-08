@@ -1,7 +1,7 @@
-import { Controller, Get, Patch, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { ProductsService } from '../services/products.service';
-import { RejectProductDto, FeatureProductDto, BoostProductDto, ListingSearchQueryDto } from '../dto/product.dto';
+import { RejectProductDto, FeatureProductDto, BoostProductDto, ListingSearchQueryDto, AdminCreateProductDto } from '../dto/product.dto';
 import { JwtAuthGuard } from '../../../shared/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/common/guards/roles.guard';
 import { PermissionsGuard } from '../../../shared/common/guards/permissions.guard';
@@ -16,6 +16,16 @@ import { ProductStatus } from '@prisma/client';
 @Controller('admin/products')
 export class AdminProductsController {
   constructor(private readonly productsService: ProductsService) {}
+
+  @Post()
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Permissions('admin.products.manage')
+  @LogAudit('ADMIN_CREATE_PRODUCT', 'Product')
+  @ApiOperation({ summary: 'Create a listing on behalf of a seller' })
+  async create(@Body() dto: AdminCreateProductDto, @Request() req: any) {
+    const product = await this.productsService.adminCreateProduct(dto, req.user.id);
+    return { message: 'Listing created successfully', data: product };
+  }
 
   @Get('pending')
   @Roles('SUPER_ADMIN', 'ADMIN')

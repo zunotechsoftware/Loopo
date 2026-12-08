@@ -20,9 +20,9 @@ export default function SellSuccessPage() {
       </div>
 
       <div className="space-y-2">
-        <h1 className="text-2xl font-black text-slate-900">Listing Published!</h1>
+        <h1 className="text-2xl font-black text-slate-900">Listing Submitted!</h1>
         <p className="text-xs text-slate-500 font-medium">
-          Your ad has been successfully posted to the Loopo marketplace.
+          Your ad is awaiting review. Other users will see it once it is approved.
         </p>
       </div>
 

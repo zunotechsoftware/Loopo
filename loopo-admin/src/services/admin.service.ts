@@ -30,6 +30,8 @@ export const sellersService = {
   verify: (id: string) => api.patch(`/admin/sellers/${id}/verify`),
   suspend: (id: string) => api.patch(`/admin/sellers/${id}/suspend`),
   approveKyc: (id: string) => api.patch(`/admin/sellers/${id}/approve-kyc`),
+  create: (data: Record<string, unknown>) => api.post('/admin/sellers', data),
+  update: (id: string, data: Record<string, unknown>) => api.patch(`/admin/sellers/${id}`, data),
 };
 
 // --- Products Service ---
@@ -118,7 +120,14 @@ export const analyticsService = {
 // PATCH, not a hard DELETE (deleting also triggers a rating-recalculation
 // job on the backend, which a hard DELETE route would have no hook for).
 export const reviewsService = {
-  getAll: (params?: { skip?: number; take?: number; type?: string }) => api.get('/admin/reviews', { params }),
+  getAll: (params?: {
+    skip?: number;
+    take?: number;
+    type?: string;
+    isVisible?: boolean;
+    search?: string;
+    reportedOnly?: boolean;
+  }) => api.get('/admin/reviews', { params }),
   getById: (id: string) => api.get(`/admin/reviews/${id}`),
   hide: (id: string) => api.patch(`/admin/reviews/${id}/hide`),
   restore: (id: string) => api.patch(`/admin/reviews/${id}/restore`),
@@ -162,7 +171,8 @@ export const settingsService = {
 // --- Audit Logs Service ---
 export const auditLogsService = {
   getAll: (params?: Record<string, unknown>) => api.get('/admin/audit-logs', { params }),
-  export: () => api.get('/admin/audit-logs/export', { responseType: 'blob' }),
+  export: (params?: { userId?: string; action?: string; entity?: string }) =>
+    api.get('/admin/audit-logs/export', { params, responseType: 'blob' }),
 };
 
 // --- Roles & Permissions Service ---
@@ -170,8 +180,8 @@ export const auditLogsService = {
 // /admin/permissions didn't exist at all - see known-issues.md).
 export const rolesService = {
   getAll: () => api.get('/admin/roles'),
-  create: (data: { name: string; description?: string; permissionNames?: string[] }) => api.post('/admin/roles', data),
-  update: (id: string, data: { name?: string; description?: string; permissionNames?: string[] }) => api.patch(`/admin/roles/${id}`, data),
+  create: (data: { name: string; description?: string; permissionNames?: string[]; isAdminRole?: boolean }) => api.post('/admin/roles', data),
+  update: (id: string, data: { name?: string; description?: string; permissionNames?: string[]; isAdminRole?: boolean }) => api.patch(`/admin/roles/${id}`, data),
   delete: (id: string) => api.delete(`/admin/roles/${id}`),
   getPermissions: () => api.get('/admin/permissions'),
 };
@@ -259,4 +269,13 @@ export const complaintsService = {
     api.post(`/admin/complaints/${id}/escalate`, data),
 };
 
+
+
+// --- CMS pages (also used for blog posts: slug prefix "blog-") ---
+export const cmsService = {
+  getAll: () => api.get('/admin/pages'),
+  create: (data: Record<string, unknown>) => api.post('/admin/pages', data),
+  update: (id: string, data: Record<string, unknown>) => api.put(`/admin/pages/${id}`, data),
+  delete: (id: string) => api.delete(`/admin/pages/${id}`),
+};
 

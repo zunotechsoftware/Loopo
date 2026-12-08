@@ -56,6 +56,14 @@ export class NotificationProcessor extends WorkerHost {
         });
         break;
 
+      case 'NEW_CHAT_MESSAGE':
+        await this.userNotifications.notifyChatMessage(data.userId, {
+          senderId: data.senderId,
+          conversationId: data.conversationId,
+          content: data.content,
+        });
+        break;
+
       case 'push-notification': {
         const { userId, title, body } = data;
         this.logger.log(`[PUSH NOTIFICATION] Sent to User ID ${userId}: Title: "${title}", Body: "${body}"`);

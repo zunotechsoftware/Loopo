@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MinLength, ValidateIf } from 'class-validator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'user@example.com', description: 'User email address' })
@@ -8,8 +8,8 @@ export class RegisterDto {
   email!: string;
 
   @ApiProperty({ example: '+1234567890', description: 'User phone number (with country code)', required: false })
-  @IsOptional()
-  @IsString()
+  @ValidateIf((dto) => !!dto.phone)
+  @Matches(/^\+?\d[\d\s-]{6,17}$/, { message: 'Enter a valid mobile number.' })
   phone?: string;
 
   @ApiProperty({ example: 'Secure@Pass123', description: 'User password' })
@@ -26,8 +26,8 @@ export class RegisterDto {
   @IsNotEmpty()
   firstName!: string;
 
-  @ApiProperty({ example: 'Doe', description: 'Last name' })
+  @ApiProperty({ example: 'Doe', description: 'Last name', required: false })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  lastName!: string;
+  lastName?: string;
 }

@@ -278,6 +278,7 @@ export default function TicketDetailsPage() {
   const [internalNotes, setInternalNotes] = useState<InternalNote[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingAttachments, setPendingAttachments] = useState<Array<{ name: string; url: string; size: string }>>([]);
@@ -360,7 +361,7 @@ export default function TicketDetailsPage() {
           userId: t.userId || 'u1',
           userName: t.userName,
           userEmail: t.userEmail,
-          userPhone: t.userPhone || '+91 98765 43210',
+          userPhone: t.userPhone || '—',
           subject: t.subject,
           category: t.category,
           priority: t.priority === 'HIGH' ? 'High' : t.priority === 'URGENT' ? 'Urgent' : t.priority === 'LOW' ? 'Low' : 'Medium',
@@ -369,10 +370,10 @@ export default function TicketDetailsPage() {
           createdOn: new Date(t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
           lastReply: new Date(t.lastReplyAt || t.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
           relatedOrder: {
-            id: t.relatedOrderId || '#ORD-12458',
-            productName: t.relatedProductName || `${t.category} Order Item`,
-            amount: t.relatedAmount || '₹34,999',
-            status: t.relatedOrderStatus || 'Escrow Pending'
+            id: t.relatedOrderId || '—',
+            productName: t.relatedProductName || '—',
+            amount: t.relatedAmount || '—',
+            status: t.relatedOrderStatus || '—'
           }
         };
 
@@ -403,42 +404,16 @@ export default function TicketDetailsPage() {
         setMessages(mappedMessages);
         setInternalNotes(mappedNotes);
         setActivityLogs(mappedLogs);
-        setAssignee(t.assignedAgent || 'Support Agent A');
+        setAssignee(t.assignedAgent || 'Unassigned');
         setLoading(false);
         return;
       }
-    } catch (e) {
-      console.warn('Backend API getById fallback to local sync:', e);
+      setLoadError('Support ticket not found.');
+    } catch (e: any) {
+      // Used to fall back to a ticket synthesised from the URL, so a missing
+      // or failed ticket still showed fake details.
+      setLoadError(e?.response?.status === 404 ? 'Support ticket not found.' : 'Could not load this support ticket.');
     }
-
-    const storageKey = `loopo_support_ticket_${lookupKey}`;
-    const saved = typeof window !== 'undefined' ? localStorage.getItem(storageKey) : null;
-
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        const expectedId = lookupKey.replace('TKT-', '');
-        if (parsed.ticket && parsed.ticket.id.includes(expectedId)) {
-          setTicket(parsed.ticket);
-          setMessages(parsed.messages || []);
-          setInternalNotes(parsed.internalNotes || []);
-          setActivityLogs(parsed.activityLogs || []);
-          setAssignee(parsed.assignee || 'Support Agent A');
-          setLoading(false);
-          return;
-        }
-      } catch (err) {
-        console.error('Error parsing stored ticket data:', err);
-      }
-    }
-
-    // Default dynamic details based on lookupKey
-    const resolved = resolveTicket(lookupKey);
-    setTicket(resolved.ticket);
-    setMessages(resolved.messages);
-    setInternalNotes(resolved.internalNotes);
-    setActivityLogs(resolved.activityLogs);
-    setAssignee(resolved.assignedAgent);
     setLoading(false);
   }, [lookupKey]);
 
@@ -708,6 +683,15 @@ export default function TicketDetailsPage() {
       default: return { bg: '#f3f4f6', text: '#4b5563' };
     }
   };
+
+  if (!loading && !ticket) {
+    return (
+      <Box sx={{ p: 4, textAlign: 'center' }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>{loadError || 'Support ticket not found.'}</Typography>
+        <Button variant="outlined" onClick={() => router.push('/support')}>Back to tickets</Button>
+      </Box>
+    );
+  }
 
   if (loading || !ticket) {
     return (

@@ -30,6 +30,7 @@ import {
   analyticsService, productsService, sellersService, categoriesService,
   complaintsService, kycService,
 } from '@/services/admin.service';
+import { useDateRange, rangeParams, formatRange } from '@/providers/DateRangeProvider';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -107,6 +108,8 @@ function SectionCard({ title, subtitle, action, children }: {
 
 export default function DashboardPage() {
   const router = useRouter();
+  // Header date range: drives revenue and user-growth figures.
+  const { range } = useDateRange();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,8 +129,8 @@ export default function DashboardPage() {
       // whatever it could load, and only the sections a role actually
       // lacks access to are called out.
       const results = await Promise.allSettled([
-        analyticsService.getSummary({}),
-        analyticsService.getUserMetrics({}),
+        analyticsService.getSummary(rangeParams(range)),
+        analyticsService.getUserMetrics(rangeParams(range)),
         productsService.getStats(),
         sellersService.getAll({ take: 1 }),
         categoriesService.getAll({ all: true }),
@@ -199,7 +202,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [range]);
 
   useEffect(() => {
     load();
@@ -239,7 +242,7 @@ export default function DashboardPage() {
           { title: 'Total Sellers', value: data.totalSellers.toLocaleString('en-IN'), icon: <Storefront sx={{ fontSize: 22, color: '#10b981' }} />, bgColor: '#f0fdf4' },
           { title: 'Total Listings', value: data.totalListings.toLocaleString('en-IN'), icon: <Inventory sx={{ fontSize: 22, color: '#f59e0b' }} />, bgColor: '#fffbeb' },
           { title: 'Active Listings', value: data.activeListings.toLocaleString('en-IN'), icon: <Visibility sx={{ fontSize: 22, color: '#8b5cf6' }} />, bgColor: '#f5f3ff' },
-          { title: 'Revenue (30d)', value: `₹${data.monthlyRevenue.toLocaleString('en-IN')}`, icon: <AttachMoney sx={{ fontSize: 22, color: '#16a34a' }} />, bgColor: '#f0fdf4' },
+          { title: 'Revenue (range)', value: `₹${data.monthlyRevenue.toLocaleString('en-IN')}`, icon: <AttachMoney sx={{ fontSize: 22, color: '#16a34a' }} />, bgColor: '#f0fdf4' },
           { title: 'Pending Approval', value: data.pendingListings.toLocaleString('en-IN'), icon: <PendingActions sx={{ fontSize: 22, color: '#ef4444' }} />, bgColor: '#fef2f2' },
         ].map((stat, i) => (
           <Grid key={i} size={{ xs: 12, sm: 6, md: 4, lg: 2 }}>
@@ -252,7 +255,7 @@ export default function DashboardPage() {
       <Grid container spacing={2}>
         {/* User Growth */}
         <Grid size={{ xs: 12, lg: 4 }}>
-          <SectionCard title="User Growth" subtitle="New users registered, last 7 days">
+          <SectionCard title="User Growth" subtitle={`New users registered, ${formatRange(range)}`}>
             {data.userGrowth.length === 0 ? (
               <Box sx={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Typography variant="caption" color="text.secondary">No signups in this period yet.</Typography>

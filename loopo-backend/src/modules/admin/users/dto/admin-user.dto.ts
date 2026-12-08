@@ -1,4 +1,5 @@
-import { IsString, IsNotEmpty, IsEnum, IsArray, IsEmail, IsOptional, MinLength } from 'class-validator';
+import { IsString, IsNotEmpty, IsEnum, IsArray, IsEmail, IsOptional, MinLength, MaxLength, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { UserStatus } from '@prisma/client';
 
@@ -9,24 +10,29 @@ export class CreateAdminUserDto {
   email: string;
 
   @ApiProperty()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'First name is required' })
+  @MaxLength(50)
   firstName: string;
 
   @ApiProperty()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Last name is required' })
+  @MaxLength(50)
   lastName: string;
 
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  @Matches(/^\+?[0-9]{10,15}$/, { message: 'Phone must be 10-15 digits, optionally starting with +' })
   phone?: string;
 
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
-  @MinLength(8)
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
   password: string;
 
   @ApiProperty({ description: 'Array of role names to assign' })

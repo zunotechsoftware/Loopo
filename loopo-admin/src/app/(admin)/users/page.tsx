@@ -205,6 +205,12 @@ export default function UsersPage() {
   // ── Stat counts ───────────────────────────────────────────────────────────
   const [stats, setStats] = useState({ total: 0, active: 0, verified: 0, blocked: 0 });
 
+  // Pick up ?search= from the header's global search.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('search');
+    if (q) { setSearch(q); setDebounced(q); }
+  }, []);
+
   // ── Debounce search ────────────────────────────────────────────────────────
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {

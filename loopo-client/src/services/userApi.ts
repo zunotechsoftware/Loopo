@@ -51,6 +51,9 @@ export interface PublicSellerProfile {
   profilePicture: string | null;
   sellerRating: number;
   reviewCount: number;
+  /** % of visible reviews rated 4-5 stars - the one centralized backend
+   * definition (ReputationService.recalculateSellerStats), not recomputed here. */
+  positivePercent: number;
   memberSince: string;
   verifiedBadge: boolean;
   totalListings: number;
@@ -72,21 +75,25 @@ export const userApi = {
    * no JSON content-type), then return the resulting MediaFile id for
    * submitKyc's frontImageId/backImageId/selfieImageId.
    */
+  /** Uploads through the API (POST /kyc/upload). The old flow PUT the file
+   * straight to an S3 presigned URL from the browser, which threw
+   * "Failed to fetch" whenever the bucket lacked a CORS rule for this site
+   * or the storage host wasn't reachable from the browser. */
   async uploadKycImage(slot: KycSlot, file: File): Promise<string> {
-    const upRes = await apiClient.post<{ uploadUrl: string; fileKey: string; mediaId: string }>('/kyc/upload-url', {
-      slot,
-      fileName: file.name,
-      fileType: file.type,
-      fileSize: file.size,
-    });
-    if (!upRes.success || !upRes.data) {
-      throw new Error(upRes.error || `Could not get an upload URL for ${slot}`);
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      throw new Error(`${slot}: only JPEG, PNG or WEBP images are supported.`);
     }
-    const putRes = await fetch(upRes.data.uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
-    if (!putRes.ok) {
-      throw new Error(`Failed to upload ${slot} image to storage (${putRes.status})`);
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error(`${slot}: image must be under 5MB.`);
     }
-    return upRes.data.mediaId;
+    const form = new FormData();
+    form.append('slot', slot);
+    form.append('file', file, file.name);
+    const res = await apiClient.upload<{ fileKey: string; mediaId: string }>('/kyc/upload', form);
+    if (!res.success || !res.data?.mediaId) {
+      throw new Error(res.error || `Could not upload the ${slot.toLowerCase()} image. Please try again.`);
+    }
+    return res.data.mediaId;
   },
 
   async submitKyc(payload: SubmitKycPayload, isUpdate = false): Promise<ApiResponse<any>> {

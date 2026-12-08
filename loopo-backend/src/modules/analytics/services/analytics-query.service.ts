@@ -88,8 +88,10 @@ export class AnalyticsQueryService {
       searchQueries,
       rejectedCount,
     ] = await Promise.all([
-      this.prisma.user.count(),
-      this.prisma.product.count({ where: { status: ProductStatus.APPROVED } }),
+      // Excludes soft-deleted accounts, matching the Users page's own total
+      // (this used to count deleted users too, so the two disagreed).
+      this.prisma.user.count({ where: { deletedAt: null } }),
+      this.prisma.product.count({ where: { status: ProductStatus.APPROVED, deletedAt: null } }),
       this.prisma.payment.aggregate({
         _sum: { netAmount: true },
         where: { status: PaymentStatus.SUCCESS, createdAt: { gte: start, lte: end } },
@@ -98,7 +100,7 @@ export class AnalyticsQueryService {
         where: { status: PaymentStatus.SUCCESS, createdAt: { gte: start, lte: end } },
       }),
       this.prisma.searchLog.count({ where: { createdAt: { gte: start, lte: end } } }),
-      this.prisma.product.count({ where: { status: ProductStatus.REJECTED } }),
+      this.prisma.product.count({ where: { status: ProductStatus.REJECTED, deletedAt: null } }),
     ]);
 
     const monthlyRevenue = revenueAgg._sum.netAmount || 0;
@@ -122,7 +124,7 @@ export class AnalyticsQueryService {
     const { start, end } = this.getDateRange(dto);
 
     const users = await this.prisma.user.findMany({
-      where: { createdAt: { gte: start, lte: end } },
+      where: { createdAt: { gte: start, lte: end }, deletedAt: null },
       select: { createdAt: true },
       orderBy: { createdAt: 'asc' },
     });

@@ -1,5 +1,6 @@
 import { apiClient, ApiResponse } from './apiClient';
 import { Product } from '@/types';
+import { CITY_STATE_MAP } from '@/utils/cities';
 
 
 export interface CreateProductPayload {
@@ -42,19 +43,6 @@ function mapConditionToEnum(cond: string): 'NEW' | 'LIKE_NEW' | 'GOOD' | 'FAIR' 
   if (normalized.includes('FAIR')) return 'FAIR';
   return 'GOOD';
 }
-
-/** Matches the fixed city dropdown in sell/location/page.tsx - used to
- * fill in a real state whenever a caller only supplies a city name. */
-const CITY_STATE_MAP: Record<string, string> = {
-  Bangalore: 'Karnataka',
-  Mumbai: 'Maharashtra',
-  Delhi: 'NCR',
-  Hyderabad: 'Telangana',
-  Chennai: 'Tamil Nadu',
-  Pune: 'Maharashtra',
-  Kolkata: 'West Bengal',
-  Ahmedabad: 'Gujarat',
-};
 
 /** Parses a free-text "Area, City, State" (or shorter) display string back
  * into its parts. Ambiguous by nature - prefer passing structured fields
@@ -147,6 +135,30 @@ export const productsApi = {
     return apiClient.post<Product>('/products', dto);
   },
 
+  /** Bulk listing - KYC-mandatory server-side (ProductsService.
+   * createBulkProducts rejects the whole request with a 403 if the seller
+   * hasn't completed KYC - this call doesn't duplicate that check, it just
+   * surfaces whatever the backend says). Reuses the same location-shape
+   * conversion createProduct uses, per item. No photo upload here by
+   * design - bulk items are created without images and can have photos
+   * added afterward via the normal edit flow, same as it already works. */
+  async createBulkListings(items: Array<{
+    title: string; categoryId: string; description: string; price: number;
+    condition: string; city: string; negotiable?: boolean;
+  }>): Promise<ApiResponse<{ created: Product[]; failed: { index: number; title: string; error: string }[]; totalRequested: number; totalCreated: number; totalFailed: number }>> {
+    const dtoItems = items.map((item) => ({
+      title: item.title,
+      description: item.description,
+      categoryId: item.categoryId,
+      condition: mapConditionToEnum(item.condition),
+      price: Number(item.price) || 0,
+      location: parseLocationString(item.city),
+      negotiable: item.negotiable ?? false,
+    }));
+
+    return apiClient.post('/products/bulk', { items: dtoItems });
+  },
+
   async updateProduct(id: string, payload: UpdateProductPayload): Promise<ApiResponse<Product>> {
     const dto: Record<string, unknown> = {};
     if (payload.title !== undefined) dto.title = payload.title;
@@ -168,34 +180,36 @@ export const productsApi = {
    * failure so one bad photo doesn't block the rest from uploading.
    */
   async uploadProductImage(productId: string, dataUrl: string, sortOrder: number): Promise<boolean> {
+    // Uploads through the API (POST /products/:id/images/upload). The old
+    // presigned flow PUT straight to S3 from the browser and silently
+    // dropped the photo whenever the bucket had no CORS rule for this site.
     try {
       const { blob, mimeType } = dataUrlToBlob(dataUrl);
       const ext = mimeType.split('/')[1] || 'jpg';
-      const upRes = await apiClient.post<{ uploadUrl: string; fileKey: string; fileUrl: string }>(
-        `/products/${productId}/images/upload-url`,
-        { fileName: `photo-${sortOrder}.${ext}`, fileType: mimeType },
-      );
-      if (!upRes.success || !upRes.data) return false;
-      const { uploadUrl, fileKey, fileUrl } = upRes.data;
-
-      const putRes = await fetch(uploadUrl, { method: 'PUT', body: blob, headers: { 'Content-Type': mimeType } });
-      if (!putRes.ok) return false;
-
-      const attachRes = await apiClient.post(`/products/${productId}/images`, { fileUrl, fileKey, sortOrder });
-      return attachRes.success;
+      const form = new FormData();
+      form.append('file', blob, `photo-${sortOrder}.${ext}`);
+      form.append('sortOrder', String(sortOrder));
+      const res = await apiClient.upload(`/products/${productId}/images/upload`, form);
+      return res.success;
     } catch {
       return false;
     }
   },
 
+  /** Removes one photo from a listing (DELETE /products/images/:id). */
+  async deleteProductImage(imageId: string): Promise<boolean> {
+    const res = await apiClient.delete(`/products/images/${imageId}`);
+    return res.success;
+  },
+
   /** Uploads a batch of photos sequentially (so one failure is isolated and
    * we don't hammer the presign endpoint with a burst of parallel requests
    * for what's normally <=10 images). Never throws. */
-  async uploadProductImages(productId: string, dataUrls: string[]): Promise<{ uploaded: number; failed: number }> {
+  async uploadProductImages(productId: string, dataUrls: string[], startSortOrder = 0): Promise<{ uploaded: number; failed: number }> {
     let uploaded = 0;
     let failed = 0;
     for (let i = 0; i < dataUrls.length; i++) {
-      const ok = await this.uploadProductImage(productId, dataUrls[i], i);
+      const ok = await this.uploadProductImage(productId, dataUrls[i], startSortOrder + i);
       if (ok) uploaded++;
       else failed++;
     }
@@ -210,8 +224,12 @@ export const productsApi = {
     return apiClient.get<Product[]>('/products/my');
   },
 
-  async markAsSold(id: string): Promise<ApiResponse<any>> {
-    return apiClient.patch(`/products/${id}/sold`, {});
+  /** @param buyerId - the buyer who completed the transaction, selected from
+   * a real prior Offer/Conversation on this listing. Creates a rating
+   * eligibility for them server-side. Omit to keep the old no-buyer
+   * behaviour (listing marked sold, no eligibility created). */
+  async markAsSold(id: string, buyerId?: string): Promise<ApiResponse<any>> {
+    return apiClient.patch(`/products/${id}/sold`, buyerId ? { buyerId } : {});
   },
 
   async deleteAd(id: string): Promise<ApiResponse<any>> {
