@@ -7,12 +7,14 @@ class SubcategoryItemsScreen extends StatefulWidget {
   final String categoryName;
   final String categoryId;
   final List<dynamic> subcategories;
+  final String initialSubcategoryId;
 
   const SubcategoryItemsScreen({
     super.key,
     required this.categoryName,
     this.categoryId = '',
     this.subcategories = const [],
+    this.initialSubcategoryId = '',
   });
 
   @override
@@ -22,133 +24,89 @@ class SubcategoryItemsScreen extends StatefulWidget {
 class _SubcategoryItemsScreenState extends State<SubcategoryItemsScreen> {
   int _selectedSubcategoryIndex = 0; // 0 means 'All'
 
-  // Pre-defined static subcategories mapping if empty
-  late List<Map<String, String>> _subCategoryList;
-
-  static const Map<String, List<Map<String, String>>>
-  _fallbackSubcategoriesMap = {
-    'Mobiles': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Smartphones', 'id': 'smartphones'},
-      {'name': 'Tablets', 'id': 'tablets'},
-      {'name': 'Accessories', 'id': 'accessories'},
-      {'name': 'Chargers', 'id': 'chargers'},
-      {'name': 'Smartwatches', 'id': 'smartwatches'},
-    ],
-    'Cars': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Sedans', 'id': 'sedans'},
-      {'name': 'SUVs', 'id': 'suvs'},
-      {'name': 'Hatchbacks', 'id': 'hatchbacks'},
-      {'name': 'Luxury', 'id': 'luxury'},
-      {'name': 'Spare Parts', 'id': 'spare-parts'},
-    ],
-    'Bikes': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Motorcycles', 'id': 'motorcycles'},
-      {'name': 'Scooters', 'id': 'scooters'},
-      {'name': 'Bicycles', 'id': 'bicycles'},
-      {'name': 'Riding Gear', 'id': 'riding-gear'},
-    ],
-    'Electronics': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Laptops', 'id': 'laptops'},
-      {'name': 'Televisions', 'id': 'tvs'},
-      {'name': 'Cameras', 'id': 'cameras'},
-      {'name': 'Audio & Headphones', 'id': 'audio'},
-      {'name': 'Gaming', 'id': 'gaming'},
-    ],
-    'Furniture': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Sofas & Recliners', 'id': 'sofas'},
-      {'name': 'Beds & Wardrobes', 'id': 'beds'},
-      {'name': 'Tables & Chairs', 'id': 'tables'},
-      {'name': 'Office Setup', 'id': 'office'},
-    ],
-    'Fashion': [
-      {'name': 'All', 'id': 'all'},
-      {'name': 'Men\'s Wear', 'id': 'mens'},
-      {'name': 'Women\'s Wear', 'id': 'womens'},
-      {'name': 'Footwear', 'id': 'footwear'},
-      {'name': 'Bags', 'id': 'bags'},
-      {'name': 'Watches', 'id': 'watches'},
-    ],
-  };
+  List<Map<String, String>> _subCategoryList = [
+    {'name': 'All', 'id': 'all'},
+  ];
 
   final CategoryService _categoryService = CategoryService();
   List<dynamic> _apiProducts = [];
-  bool _isLoadingApiProducts = false;
+  bool _isLoadingApiProducts = true;
 
   @override
   void initState() {
     super.initState();
-    _initSubcategories();
+    _setSubcategories(widget.subcategories);
     _fetchApiData();
   }
 
-  Future<void> _fetchApiData() async {
-    // 1. Fetch subcategories from backend DB if not passed
-    final apiSubcats = await _categoryService.getSubcategories(
-      widget.categoryId.isNotEmpty ? widget.categoryId : widget.categoryName,
+  void _setSubcategories(List<dynamic> subcategories) {
+    _subCategoryList = [
+      {'name': 'All', 'id': 'all'},
+      ...subcategories.map(
+        (sub) => {
+          'name': (sub['name'] ?? sub['label'] ?? '').toString(),
+          'id': (sub['id'] ?? '').toString(),
+        },
+      ),
+    ];
+    final initial = _subCategoryList.indexWhere(
+      (s) => s['id'] == widget.initialSubcategoryId,
     );
-    if (mounted && apiSubcats.isNotEmpty) {
-      setState(() {
-        _subCategoryList = [
-          {'name': 'All', 'id': 'all'},
-          ...apiSubcats.map(
-            (sub) => {
-              'name': (sub['name'] ?? sub['label'] ?? '').toString(),
-              'id': (sub['id'] ?? sub['slug'] ?? '').toString(),
-            },
-          ),
-        ];
-      });
-    }
+    if (initial > 0) _selectedSubcategoryIndex = initial;
+  }
 
-    // 2. Fetch real products from search API
+  Future<void> _fetchApiData() async {
+    if (widget.subcategories.isEmpty) {
+      final apiSubcats = await _categoryService.getSubcategories(
+        widget.categoryId.isNotEmpty ? widget.categoryId : widget.categoryName,
+      );
+      if (!mounted) return;
+      if (apiSubcats.isNotEmpty) {
+        setState(() => _setSubcategories(apiSubcats));
+      }
+    }
+    await _fetchProducts();
+  }
+
+  Future<void> _fetchProducts() async {
+    final index = _selectedSubcategoryIndex;
     setState(() => _isLoadingApiProducts = true);
     final products = await _categoryService.searchProducts(
       categoryId: widget.categoryId.isNotEmpty ? widget.categoryId : null,
-      query: widget.categoryName,
+      subcategoryId: index > 0 ? _subCategoryList[index]['id'] : null,
+      // Only fall back to text search when no category id is available.
+      query: widget.categoryId.isEmpty ? widget.categoryName : null,
     );
-    if (mounted) {
-      setState(() {
-        _apiProducts = products;
-        _isLoadingApiProducts = false;
-      });
-    }
+    // Ignore a response for a tab the user has already left.
+    if (!mounted || index != _selectedSubcategoryIndex) return;
+    setState(() {
+      _apiProducts = products;
+      _isLoadingApiProducts = false;
+    });
   }
 
-  void _initSubcategories() {
-    if (widget.subcategories.isNotEmpty) {
-      _subCategoryList = [
-        {'name': 'All', 'id': 'all'},
-        ...widget.subcategories.map(
-          (sub) => {
-            'name': (sub['name'] ?? sub['label'] ?? '').toString(),
-            'id': (sub['id'] ?? sub['slug'] ?? '').toString(),
-          },
-        ),
-      ];
-    } else {
-      _subCategoryList =
-          _fallbackSubcategoriesMap[widget.categoryName] ??
-          [
-            {'name': 'All', 'id': 'all'},
-            {'name': 'Popular', 'id': 'popular'},
-            {'name': 'Newest', 'id': 'newest'},
-            {'name': 'Featured', 'id': 'featured'},
-          ];
-    }
-  }
-
-  // Previously fell back to a hardcoded, unrelated product catalog whenever
-  // the real search returned zero results - indistinguishable from a
-  // genuine "no listings match" state. Now honestly returns empty instead.
   List<Map<String, dynamic>> _filteredProducts() {
-    return _apiProducts
-        .map((p) => Map<String, dynamic>.from(p as Map))
-        .toList();
+    return _apiProducts.whereType<Map>().map((p) {
+      final location = p['location'] is Map ? p['location'] as Map : {};
+      final images = p['images'] is List ? p['images'] as List : [];
+      final first = images.isNotEmpty && images.first is Map
+          ? images.first as Map
+          : {};
+      final condition = (p['condition'] ?? '')
+          .toString()
+          .split('_')
+          .map((w) => w.isEmpty ? w : '${w[0]}${w.substring(1).toLowerCase()}')
+          .join(' ');
+      return <String, dynamic>{
+        'id': p['id']?.toString() ?? '',
+        'title': (p['title'] ?? 'Untitled Listing').toString(),
+        'price': '₹${p['price'] ?? 0}',
+        'location': (location['city'] ?? '').toString(),
+        'condition': condition,
+        'imageUrl': (first['thumbnailUrl'] ?? first['originalUrl'] ?? '')
+            .toString(),
+      };
+    }).toList();
   }
 
   @override
@@ -210,6 +168,7 @@ class _SubcategoryItemsScreenState extends State<SubcategoryItemsScreen> {
                       setState(() {
                         _selectedSubcategoryIndex = index;
                       });
+                      _fetchProducts();
                     },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
@@ -402,6 +361,19 @@ class _SubcategoryItemsScreenState extends State<SubcategoryItemsScreen> {
                         color: accent,
                       ),
                     ),
+                    if ((item['imageUrl'] ?? '').toString().isNotEmpty)
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(20),
+                          ),
+                          child: Image.network(
+                            item['imageUrl'].toString(),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       top: 8,
                       right: 8,

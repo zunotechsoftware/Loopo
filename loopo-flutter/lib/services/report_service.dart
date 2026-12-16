@@ -31,7 +31,7 @@ class ReportService {
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     throw Exception(
-      body['message'] ?? 'Could not submit report (${response.statusCode})',
+      apiError(body, 'Could not submit report (${response.statusCode})'),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../services/chat_service.dart';
@@ -23,6 +25,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   String? _currentUserId;
   bool _isLoading = true;
   bool _isSending = false;
+  Timer? _poller;
+  bool _isPolling = false;
 
   String get _conversationId => widget.chatData['id']?.toString() ?? '';
 
@@ -55,6 +59,35 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       _isLoading = false;
     });
     _scrollToBottom();
+    _markLatestRead();
+    // The app has no socket connection, so poll for the other side's replies.
+    _poller = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+  }
+
+  Future<void> _refresh() async {
+    if (_isPolling || _isSending) return;
+    _isPolling = true;
+    final raw = await _chatService.getMessages(_conversationId);
+    _isPolling = false;
+    if (!mounted || _isSending || raw.isEmpty) return;
+    final lastId = _messages.isEmpty ? null : _messages.last['id'];
+    if ((raw.last as Map)['id'] == lastId) return;
+    setState(() {
+      _messages = raw
+          .map<Map<String, dynamic>>((m) => Map<String, dynamic>.from(m as Map))
+          .toList();
+    });
+    _scrollToBottom();
+    _markLatestRead();
+  }
+
+  void _markLatestRead() {
+    if (_messages.isEmpty) return;
+    final last = _messages.last;
+    final id = last['id']?.toString();
+    if (id != null && last['senderId']?.toString() != _currentUserId) {
+      _chatService.markRead(id);
+    }
   }
 
   void _scrollToBottom() {
@@ -71,6 +104,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   @override
   void dispose() {
+    _poller?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();

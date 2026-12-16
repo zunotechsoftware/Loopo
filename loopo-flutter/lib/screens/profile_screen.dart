@@ -1,3 +1,6 @@
+import '../config/api_config.dart';
+import '../services/api_client.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/user_service.dart';
 import '../services/auth_session.dart';
@@ -137,6 +140,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _logout() {
+    // Revoke the refresh token server-side too (best effort).
+    final refreshToken = AuthSession.refreshToken;
+    if (refreshToken != null) {
+      ApiClient.post(
+        Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/logout'),
+        body: jsonEncode({'refreshToken': refreshToken}),
+      ).then((_) {}, onError: (_) {});
+    }
     AuthSession.clear();
     Navigator.pushAndRemoveUntil(
       context,

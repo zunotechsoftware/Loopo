@@ -369,8 +369,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                                                       context,
                                                       MaterialPageRoute(
                                                         builder: (_) => SubcategoryItemsScreen(
-                                                          categoryName: (sub['name'] ?? (activeParent != null ? activeParent['name'] : 'Category')).toString(),
-                                                          categoryId: (sub['id'] ?? (activeParent != null ? activeParent['id'] : '')).toString(),
+                                                          categoryName: (activeParent?['name'] ?? 'Category').toString(),
+                                                          categoryId: (activeParent?['id'] ?? '').toString(),
+                                                          initialSubcategoryId: (sub['id'] ?? '').toString(),
                                                           subcategories: subcategories,
                                                         ),
                                                       ),

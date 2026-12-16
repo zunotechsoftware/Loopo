@@ -18,7 +18,7 @@ class UserService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Could not load your profile (${response.statusCode})',
+      apiError(body, 'Could not load your profile (${response.statusCode})'),
     );
   }
 
@@ -36,8 +36,7 @@ class UserService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ??
-          'Could not update your profile (${response.statusCode})',
+      apiError(body, 'Could not update your profile (${response.statusCode})'),
     );
   }
 
@@ -53,8 +52,7 @@ class UserService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ??
-          'Could not load seller profile (${response.statusCode})',
+      apiError(body, 'Could not load seller profile (${response.statusCode})'),
     );
   }
 
@@ -68,8 +66,7 @@ class UserService {
       return data is List ? data : [];
     }
     throw Exception(
-      body['message'] ??
-          'Could not load blocked users (${response.statusCode})',
+      apiError(body, 'Could not load blocked users (${response.statusCode})'),
     );
   }
 

@@ -57,12 +57,15 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   bool _validate() {
     bool ok = true;
     setState(() {
-      _titleError =
-          _titleCtrl.text.trim().isEmpty ? 'Please enter a title' : null;
+      final titleLength = _titleCtrl.text.trim().length;
+      _titleError = titleLength < 3 || titleLength > 100
+          ? 'Title must be 3 to 100 characters'
+          : null;
       _conditionError =
           _condition == null ? 'Please select a condition' : null;
-      _descError = _descCtrl.text.trim().isEmpty
-          ? 'Please enter a description'
+      final descLength = _descCtrl.text.trim().length;
+      _descError = descLength < 10 || descLength > 2000
+          ? 'Description must be 10 to 2000 characters'
           : null;
     });
     if (_titleError != null || _conditionError != null || _descError != null) {

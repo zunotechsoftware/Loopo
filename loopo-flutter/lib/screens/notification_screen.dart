@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../services/api_client.dart';
 import '../config/debug_config.dart';
 import '../config/api_config.dart';
-import '../services/auth_session.dart';
 import '../theme/app_colors.dart';
 
 // ─── Model ────────────────────────────────────────────────────────────────────
@@ -72,10 +71,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
   bool _isSaving = false;
   String? _error;
 
-  Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ${AuthSession.token}',
-      };
 
   @override
   void initState() {
@@ -96,10 +91,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
       return;
     }
     try {
-      final res = await http.get(
+      final res = await ApiClient.get(
         Uri.parse(ApiConfig.notificationSettingsUrl),
-        headers: _headers,
-      );
+      ).timeout(const Duration(seconds: 15));
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200) {
         setState(() {
@@ -132,11 +126,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
     }
     setState(() => _isSaving = true);
     try {
-      final res = await http.put(
+      final res = await ApiClient.put(
         Uri.parse(ApiConfig.notificationSettingsUrl),
-        headers: _headers,
         body: jsonEncode(_settings!.toJson()),
-      );
+      ).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -146,8 +139,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
             ),
           );
         }
+      } else {
+        throw Exception('Save failed (${res.statusCode})');
       }
     } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save preferences. Please try again.')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

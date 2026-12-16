@@ -110,7 +110,7 @@ class _ListingPublishedScreenState extends State<ListingPublishedScreen>
                     child: Column(
                       children: [
                         const Text(
-                          '🎉 Listing Published!',
+                          '🎉 Submitted for Review!',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 28,
@@ -121,7 +121,7 @@ class _ListingPublishedScreenState extends State<ListingPublishedScreen>
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Your listing is now live and visible to buyers near you.',
+                          'Your listing will be visible to buyers once our team approves it.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 15,

@@ -38,11 +38,12 @@ class ChatService {
     int limit = 50,
   }) async {
     try {
-      final uri = Uri.parse(ApiConfig.chatMessagesUrl).replace(
+      final uri = Uri.parse(
+        '${ApiConfig.chatConversationsUrl}/$conversationId/messages',
+      ).replace(
         queryParameters: {
-          'conversationId': conversationId,
-          'page': page.toString(),
           'limit': limit.toString(),
+          'offset': ((page - 1) * limit).toString(),
         },
       );
 
@@ -53,13 +54,25 @@ class ChatService {
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final data = body['data'];
-        if (data is Map && data.containsKey('items'))
-          return data['items'] ?? [];
-        return data is List ? data : [];
+        final List<dynamic> items = data is Map
+            ? (data['items'] ?? [])
+            : (data is List ? data : []);
+        return items.reversed.toList();
       }
       return [];
     } catch (_) {
       return [];
+    }
+  }
+
+  /// Marks the conversation read up to [messageId].
+  Future<void> markRead(String messageId) async {
+    try {
+      await ApiClient.patch(
+        Uri.parse('${ApiConfig.chatMessagesUrl}/$messageId/read'),
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Only affects the unread badge; retried next time the chat opens.
     }
   }
 
@@ -92,15 +105,11 @@ class ChatService {
   /// Start a new conversation for a given listing (product).
   Future<Map<String, dynamic>?> startConversation({
     required String productId,
-    required String initialMessage,
   }) async {
     try {
       final response = await ApiClient.post(
         Uri.parse(ApiConfig.chatConversationsUrl),
-        body: jsonEncode({
-          'productId': productId,
-          'initialMessage': initialMessage,
-        }),
+        body: jsonEncode({'productId': productId}),
       ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200 || response.statusCode == 201) {

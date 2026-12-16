@@ -16,8 +16,7 @@ class SavedSearchService {
       return data is List ? data : [];
     }
     throw Exception(
-      body['message'] ??
-          'Could not load saved searches (${response.statusCode})',
+      apiError(body, 'Could not load saved searches (${response.statusCode})'),
     );
   }
 
@@ -40,7 +39,7 @@ class SavedSearchService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Could not save search (${response.statusCode})',
+      apiError(body, 'Could not save search (${response.statusCode})'),
     );
   }
 
