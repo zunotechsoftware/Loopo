@@ -1,17 +1,10 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
+import 'api_client.dart';
 import 'auth_session.dart';
 
 class AuthService {
-  String _parseError(Map<String, dynamic> data, String fallback) {
-    final msg = data['message'];
-    if (msg is List) {
-      return msg.join('\n');
-    }
-    return msg?.toString() ?? fallback;
-  }
-
   Future<Map<String, dynamic>> register({
     required String firstName,
     required String lastName,
@@ -53,7 +46,7 @@ class AuthService {
         }
         return responseData;
       } else {
-        throw Exception(_parseError(responseData, 'Registration failed (${response.statusCode})'));
+        throw Exception(apiError(responseData, 'Registration failed (${response.statusCode})'));
       }
     } catch (e) {
       if (e.toString().contains('TimeoutException')) {
@@ -98,7 +91,7 @@ class AuthService {
         }
         return responseData;
       } else {
-        throw Exception(_parseError(responseData, 'Login failed (${response.statusCode})'));
+        throw Exception(apiError(responseData, 'Login failed (${response.statusCode})'));
       }
     } catch (e) {
       if (e.toString().contains('TimeoutException')) {
@@ -124,7 +117,7 @@ class AuthService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return responseData;
     } else {
-      throw Exception(responseData['message'] ?? 'Forgot password request failed');
+      throw Exception(apiError(responseData, 'Forgot password request failed'));
     }
   }
 
@@ -146,7 +139,7 @@ class AuthService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return responseData;
     } else {
-      throw Exception(responseData['message'] ?? 'Reset password failed');
+      throw Exception(apiError(responseData, 'Reset password failed'));
     }
   }
 
@@ -167,7 +160,7 @@ class AuthService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return responseData;
     }
-    throw Exception(_parseError(responseData, 'Could not send OTP (${response.statusCode})'));
+    throw Exception(apiError(responseData, 'Could not send OTP (${response.statusCode})'));
   }
 
   /// Verifies the OTP sent by [sendPhoneLoginOtp] and returns real session
@@ -199,6 +192,6 @@ class AuthService {
       }
       return responseData;
     }
-    throw Exception(_parseError(responseData, 'Invalid or expired OTP (${response.statusCode})'));
+    throw Exception(apiError(responseData, 'Invalid or expired OTP (${response.statusCode})'));
   }
 }

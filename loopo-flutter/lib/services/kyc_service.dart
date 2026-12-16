@@ -41,7 +41,7 @@ class KycService {
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode != 200 && response.statusCode != 201) {
       throw Exception(
-        body['message'] ?? 'Could not upload the $slot image (${response.statusCode})',
+        apiError(body, 'Could not upload the $slot image (${response.statusCode})'),
       );
     }
     final data = body['data'] as Map<String, dynamic>;
@@ -84,7 +84,7 @@ class KycService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'KYC submission failed (${response.statusCode})',
+      apiError(body, 'KYC submission failed (${response.statusCode})'),
     );
   }
 
@@ -100,7 +100,7 @@ class KycService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Could not load KYC status (${response.statusCode})',
+      apiError(body, 'Could not load KYC status (${response.statusCode})'),
     );
   }
 }

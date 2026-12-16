@@ -25,7 +25,7 @@ class OfferService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Could not send offer (${response.statusCode})',
+      apiError(body, 'Could not send offer (${response.statusCode})'),
     );
   }
 
@@ -39,7 +39,7 @@ class OfferService {
       return data is List ? data : [];
     }
     throw Exception(
-      body['message'] ?? 'Could not load your offers (${response.statusCode})',
+      apiError(body, 'Could not load your offers (${response.statusCode})'),
     );
   }
 
@@ -53,8 +53,7 @@ class OfferService {
       return data is List ? data : [];
     }
     throw Exception(
-      body['message'] ??
-          'Could not load received offers (${response.statusCode})',
+      apiError(body, 'Could not load received offers (${response.statusCode})'),
     );
   }
 
@@ -65,7 +64,7 @@ class OfferService {
     if (response.statusCode != 200) {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       throw Exception(
-        body['message'] ?? 'Could not accept offer (${response.statusCode})',
+        apiError(body, 'Could not accept offer (${response.statusCode})'),
       );
     }
   }
@@ -77,7 +76,7 @@ class OfferService {
     if (response.statusCode != 200) {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       throw Exception(
-        body['message'] ?? 'Could not decline offer (${response.statusCode})',
+        apiError(body, 'Could not decline offer (${response.statusCode})'),
       );
     }
   }
@@ -89,7 +88,7 @@ class OfferService {
     if (response.statusCode != 200) {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       throw Exception(
-        body['message'] ?? 'Could not withdraw offer (${response.statusCode})',
+        apiError(body, 'Could not withdraw offer (${response.statusCode})'),
       );
     }
   }

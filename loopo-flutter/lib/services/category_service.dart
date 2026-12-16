@@ -41,6 +41,7 @@ class CategoryService {
   /// Search products by category ID, query string, or price range via GET /api/v1/search
   Future<List<dynamic>> searchProducts({
     String? categoryId,
+    String? subcategoryId,
     String? query,
     double? minPrice,
     double? maxPrice,
@@ -54,6 +55,9 @@ class CategoryService {
       };
       if (categoryId != null && categoryId.isNotEmpty) {
         queryParams['categoryId'] = categoryId;
+      }
+      if (subcategoryId != null && subcategoryId.isNotEmpty) {
+        queryParams['subcategoryId'] = subcategoryId;
       }
       if (query != null && query.isNotEmpty) {
         queryParams['query'] = query;

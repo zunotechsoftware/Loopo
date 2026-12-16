@@ -99,7 +99,7 @@ class _ReviewListingScreenState extends State<ReviewListingScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Listing published, but $failedUploads of ${d.photos.length} photo(s) failed to upload.',
+              'Listing submitted, but $failedUploads of ${d.photos.length} photo(s) failed to upload.',
             ),
             backgroundColor: Colors.orange,
           ),

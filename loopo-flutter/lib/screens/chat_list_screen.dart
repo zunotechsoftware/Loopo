@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../services/chat_service.dart';
+import '../services/auth_session.dart';
 import 'chat_conversation_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
@@ -29,13 +30,17 @@ class _ChatListScreenState extends State<ChatListScreen>
     _loadConversations();
   }
 
-  Future<void> _loadConversations() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadConversations({bool showSpinner = true}) async {
+    if (showSpinner) setState(() => _isLoading = true);
     try {
       final convs = await _chatService.getConversations();
+      if (!mounted) return;
       setState(() {
         _allChats = convs.map<Map<String, dynamic>>((c) {
-          final other = c['buyer'] ?? c['seller'] ?? c['otherUser'] ?? {};
+          // The other party is whichever side of the conversation isn't me.
+          final iAmSeller = c['sellerId']?.toString() == AuthSession.userId;
+          final other = (iAmSeller ? c['buyer'] : c['seller']) ?? {};
+          final messages = c['messages'] is List ? c['messages'] as List : [];
           final product = c['product'] ?? c['listing'] ?? {};
           final otherName = other['firstName'] != null
               ? '${other['firstName']} ${other['lastName'] ?? ''}'
@@ -48,12 +53,13 @@ class _ChatListScreenState extends State<ChatListScreen>
             'itemTitle': product['title'] ?? c['productTitle'] ?? 'Item',
             'itemPrice': product['price'] != null ? '₹${product['price']}' : '',
             'itemImage': 'assets/images/loopo.png',
-            'lastMessage': c['lastMessage'] ?? '',
+            'lastMessage': messages.isNotEmpty ? (messages.first['content'] ?? '') : '',
+            'productId': c['productId']?.toString() ?? '',
             'lastTime': c['updatedAt'] != null
                 ? _formatTime(DateTime.tryParse(c['updatedAt']))
                 : '',
             'unreadCount': c['unreadCount'] ?? 0,
-            'type': (c['type'] ?? 'BUYING').toString().toUpperCase(),
+            'type': iAmSeller ? 'SELLING' : 'BUYING',
             'status': 'ACTIVE',
           };
         }).toList();
@@ -249,7 +255,9 @@ class _ChatListScreenState extends State<ChatListScreen>
               MaterialPageRoute(
                 builder: (_) => ChatConversationScreen(chatData: chat),
               ),
-            );
+            ).then((_) {
+              if (mounted) _loadConversations(showSpinner: false);
+            });
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

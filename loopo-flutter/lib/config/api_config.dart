@@ -13,7 +13,7 @@ class ApiConfig {
 
   static const String _devBaseUrl = 'https://loopo-711b.onrender.com';
   static const String _prodBaseUrl =
-      'https://loopo-api.zunotechsoftware.com'; // Production API hostname
+      'https://api.loopoapp.in'; // Production API hostname
 
   static AppEnvironment get environment =>
       _envString.toLowerCase() == 'production'
@@ -72,7 +72,7 @@ class ApiConfig {
   static const String kycEndpoint = '/api/v1/kyc';
   static const String kycUploadUrlEndpoint = '/api/v1/kyc/upload-url';
   static const String kycMeEndpoint = '/api/v1/kyc/me';
-  static const String favoritesEndpoint = '/api/v1/interactions/favorites';
+  static const String favoritesEndpoint = '/api/v1/favorites';
   static const String notificationsEndpoint = '/api/v1/notifications';
   static const String addressesEndpoint = '/api/v1/addresses';
   static const String reportsEndpoint = '/api/v1/reports';
@@ -141,16 +141,16 @@ class ApiConfig {
   static String productImageDeleteUrl(String imageId) =>
       '$baseUrl$productsEndpoint/images/$imageId';
   static String get kycDirectUploadUrl => '$baseUrl$kycEndpoint/upload';
-  static String get supportTicketsUrl => '$baseUrl/support/tickets';
-  static String supportTicketUrl(String id) => '$baseUrl/support/tickets/$id';
-  static String supportTicketReplyUrl(String id) => '$baseUrl/support/tickets/$id/reply';
+  static String get supportTicketsUrl => '$baseUrl/api/v1/support/tickets';
+  static String supportTicketUrl(String id) => '$baseUrl/api/v1/support/tickets/$id';
+  static String supportTicketReplyUrl(String id) => '$baseUrl/api/v1/support/tickets/$id/reply';
   static String productImagesUrl(String productId) =>
       '$baseUrl$productsEndpoint/$productId/images';
   static String conversationMessagesUrl(String conversationId) =>
       '$chatMessagesUrl?conversationId=$conversationId';
   static String notificationReadUrl(String id) => '$notificationsUrl/$id/read';
   static String notificationDeleteUrl(String id) => '$notificationsUrl/$id';
-  static String favoriteDeleteUrl(String id) => '$favoritesUrl/$id';
+  static String favoriteUrl(String productId) => '$favoritesUrl/$productId';
   static String orderDetailUrl(String id) => '$ordersUrl/$id';
   static String publicProfileUrl(String userId) =>
       '$baseUrl$publicProfileEndpoint/$userId';

@@ -61,7 +61,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to load listing (${response.statusCode})',
+      apiError(body, 'Failed to load listing (${response.statusCode})'),
     );
   }
 
@@ -117,7 +117,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to create listing (${response.statusCode})',
+      apiError(body, 'Failed to create listing (${response.statusCode})'),
     );
   }
 
@@ -136,7 +136,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to update listing (${response.statusCode})',
+      apiError(body, 'Failed to update listing (${response.statusCode})'),
     );
   }
 
@@ -163,7 +163,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to publish listing (${response.statusCode})',
+      apiError(body, 'Failed to publish listing (${response.statusCode})'),
     );
   }
 
@@ -178,7 +178,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to pause listing (${response.statusCode})',
+      apiError(body, 'Failed to pause listing (${response.statusCode})'),
     );
   }
 
@@ -193,7 +193,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to resume listing (${response.statusCode})',
+      apiError(body, 'Failed to resume listing (${response.statusCode})'),
     );
   }
 
@@ -211,7 +211,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to mark listing as sold (${response.statusCode})',
+      apiError(body, 'Failed to mark listing as sold (${response.statusCode})'),
     );
   }
 
@@ -254,7 +254,7 @@ class ProductService {
       return body['data'] as Map<String, dynamic>;
     }
     throw Exception(
-      body['message'] ?? 'Failed to upload photo (${response.statusCode})',
+      apiError(body, 'Failed to upload photo (${response.statusCode})'),
     );
   }
 

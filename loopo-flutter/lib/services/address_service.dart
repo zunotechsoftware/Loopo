@@ -49,7 +49,7 @@ class AddressService {
       return body['data'] ?? body;
     }
     throw Exception(
-      body['message'] ?? 'Failed to create address (${response.statusCode})',
+      apiError(body, 'Failed to create address (${response.statusCode})'),
     );
   }
 
@@ -68,7 +68,7 @@ class AddressService {
       return body['data'] ?? body;
     }
     throw Exception(
-      body['message'] ?? 'Failed to update address (${response.statusCode})',
+      apiError(body, 'Failed to update address (${response.statusCode})'),
     );
   }
 

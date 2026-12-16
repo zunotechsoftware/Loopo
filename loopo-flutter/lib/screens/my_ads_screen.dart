@@ -50,16 +50,13 @@ class _MyAdsScreenState extends State<MyAdsScreen>
       final mappedList = rawList.map<Map<String, dynamic>>((item) {
         final category = item['category'] is Map ? item['category']['name'] : 'General';
         final statusRaw = (item['status'] ?? 'ACTIVE').toString().toUpperCase();
-        String statusMapped = 'ACTIVE';
-        if (statusRaw == 'PENDING' || statusRaw == 'REVIEW') {
-          statusMapped = 'PENDING';
-        } else if (statusRaw == 'SOLD') {
-          statusMapped = 'SOLD';
-        } else if (statusRaw == 'DRAFT') {
-          statusMapped = 'DRAFT';
-        } else if (statusRaw == 'APPROVED' || statusRaw == 'ACTIVE') {
-          statusMapped = 'ACTIVE';
-        }
+        // PENDING / UNDER_REVIEW share a tab; REJECTED, PAUSED, EXPIRED and
+        // ARCHIVED keep their own status instead of showing as Active.
+        final statusMapped = switch (statusRaw) {
+          'APPROVED' => 'ACTIVE',
+          'UNDER_REVIEW' => 'PENDING',
+          _ => statusRaw,
+        };
 
         final locMap = item['location'] is Map ? item['location'] : {};
         final city = locMap['city'] ?? locMap['area'] ?? '';
@@ -86,7 +83,7 @@ class _MyAdsScreenState extends State<MyAdsScreen>
           'date': 'Recent',
           'views': item['viewCount'] ?? item['views'] ?? 0,
           'favorites': item['favoriteCount'] ?? item['favorites'] ?? 0,
-          'chats': item['inquiryCount'] ?? item['chats'] ?? 0,
+          'chats': item['chatCount'] ?? 0,
           'imageUrl': imageUrl,
           'accent': const Color(0xFF7C3AED),
           'icon': Icons.shopping_bag_rounded,
@@ -115,15 +112,19 @@ class _MyAdsScreenState extends State<MyAdsScreen>
     }
   }
 
+  bool _inTab(Map<String, dynamic> ad, String tab) => tab == 'INACTIVE'
+      ? !const ['ACTIVE', 'PENDING', 'SOLD'].contains(ad['status'])
+      : ad['status'] == tab;
+
   int _countByStatus(String status) {
     if (status == 'ALL') return _myAds.length;
-    return _myAds.where((ad) => ad['status'] == status).length;
+    return _myAds.where((ad) => _inTab(ad, status)).length;
   }
 
   List<Map<String, dynamic>> _getFilteredAds(String statusFilter) {
     List<Map<String, dynamic>> list = _myAds;
     if (statusFilter != 'ALL') {
-      list = list.where((ad) => ad['status'] == statusFilter).toList();
+      list = list.where((ad) => _inTab(ad, statusFilter)).toList();
     }
     if (_searchQuery.isNotEmpty) {
       list = list
@@ -179,6 +180,56 @@ class _MyAdsScreenState extends State<MyAdsScreen>
       } finally {
         _fetchMyAds();
       }
+    }
+  }
+
+  Future<void> _submitForReview(String id) async {
+    setState(() => _isLoading = true);
+    try {
+      await _productService.publishListing(id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Submitted for review'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      _fetchMyAds();
+    }
+  }
+
+  Future<void> _editAd(Map<String, dynamic> ad) async {
+    final raw = ad['raw'] as Map;
+    final updates = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _EditAdDialog(
+        title: (raw['title'] ?? '').toString(),
+        price: (raw['price'] ?? '').toString(),
+        description: (raw['description'] ?? '').toString(),
+      ),
+    );
+    if (updates == null || !mounted) return;
+    setState(() => _isLoading = true);
+    try {
+      await _productService.updateListing(ad['id'], updates);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Listing updated'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      _fetchMyAds();
     }
   }
 
@@ -380,7 +431,7 @@ class _MyAdsScreenState extends State<MyAdsScreen>
                 Tab(text: 'Active (${_countByStatus('ACTIVE')})'),
                 Tab(text: 'Pending (${_countByStatus('PENDING')})'),
                 Tab(text: 'Sold (${_countByStatus('SOLD')})'),
-                Tab(text: 'Drafts (${_countByStatus('DRAFT')})'),
+                Tab(text: 'Inactive (${_countByStatus('INACTIVE')})'),
               ],
             ),
           ),
@@ -396,7 +447,7 @@ class _MyAdsScreenState extends State<MyAdsScreen>
                 _buildAdsList('ACTIVE'),
                 _buildAdsList('PENDING'),
                 _buildAdsList('SOLD'),
-                _buildAdsList('DRAFT'),
+                _buildAdsList('INACTIVE'),
               ],
             ),
           ),
@@ -517,11 +568,8 @@ class _MyAdsScreenState extends State<MyAdsScreen>
           ad: ad,
           onMarkAsSold: () => _markAsSold(ad['id']),
           onDelete: () => _deleteAd(ad['id']),
-          onEdit: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SellFlowScreen()),
-            );
-          },
+          onEdit: () => _editAd(ad),
+          onSubmit: () => _submitForReview(ad['id']),
         );
       },
     );
@@ -599,12 +647,14 @@ class _AdItemCard extends StatelessWidget {
   final VoidCallback onMarkAsSold;
   final VoidCallback onDelete;
   final VoidCallback onEdit;
+  final VoidCallback onSubmit;
 
   const _AdItemCard({
     required this.ad,
     required this.onMarkAsSold,
     required this.onDelete,
     required this.onEdit,
+    required this.onSubmit,
   });
 
   Color _getStatusColor(String status) {
@@ -616,7 +666,12 @@ class _AdItemCard extends StatelessWidget {
       case 'SOLD':
         return Colors.blueGrey;
       case 'DRAFT':
+      case 'PAUSED':
+      case 'EXPIRED':
+      case 'ARCHIVED':
         return Colors.grey;
+      case 'REJECTED':
+        return Colors.red;
       default:
         return AppColors.appGreen;
     }
@@ -632,6 +687,14 @@ class _AdItemCard extends StatelessWidget {
         return 'Sold';
       case 'DRAFT':
         return 'Draft';
+      case 'REJECTED':
+        return 'Rejected';
+      case 'PAUSED':
+        return 'Paused';
+      case 'EXPIRED':
+        return 'Expired';
+      case 'ARCHIVED':
+        return 'Archived';
       default:
         return status;
     }
@@ -763,7 +826,7 @@ class _AdItemCard extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              if (status != 'SOLD')
+                              if (status == 'ACTIVE')
                                 const PopupMenuItem(
                                   value: 'sold',
                                   child: Row(
@@ -921,7 +984,7 @@ class _AdItemCard extends StatelessWidget {
 
                 if (status == 'DRAFT')
                   ElevatedButton(
-                    onPressed: onEdit,
+                    onPressed: onSubmit,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.appGreen,
                       foregroundColor: Colors.white,
@@ -934,7 +997,7 @@ class _AdItemCard extends StatelessWidget {
                       ),
                     ),
                     child: const Text(
-                      'Finish Draft',
+                      'Submit for Review',
                       style: TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 11,
@@ -950,4 +1013,98 @@ class _AdItemCard extends StatelessWidget {
     ),
   );
 }
+}
+
+// ── Edit Listing Dialog ──────────────────────────────────────────────────────
+
+class _EditAdDialog extends StatefulWidget {
+  final String title;
+  final String price;
+  final String description;
+
+  const _EditAdDialog({
+    required this.title,
+    required this.price,
+    required this.description,
+  });
+
+  @override
+  State<_EditAdDialog> createState() => _EditAdDialogState();
+}
+
+class _EditAdDialogState extends State<_EditAdDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.title);
+  late final _price = TextEditingController(text: widget.price);
+  late final _description = TextEditingController(text: widget.description);
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _price.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Listing'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _title,
+                maxLength: 100,
+                decoration: const InputDecoration(labelText: 'Title'),
+                validator: (v) => (v ?? '').trim().length < 3
+                    ? 'At least 3 characters'
+                    : null,
+              ),
+              TextFormField(
+                controller: _price,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Price (₹)'),
+                validator: (v) {
+                  final price = double.tryParse((v ?? '').trim());
+                  return price == null || price < 0
+                      ? 'Enter a valid price'
+                      : null;
+                },
+              ),
+              TextFormField(
+                controller: _description,
+                maxLines: 4,
+                maxLength: 2000,
+                decoration: const InputDecoration(labelText: 'Description'),
+                validator: (v) => (v ?? '').trim().length < 10
+                    ? 'At least 10 characters'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(context, <String, dynamic>{
+              'title': _title.text.trim(),
+              'price': double.parse(_price.text.trim()),
+              'description': _description.text.trim(),
+            });
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }

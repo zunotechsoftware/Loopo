@@ -30,7 +30,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           final product = item['product'] ?? item;
           final images = product['images'] as List? ?? [];
           return {
-            'id': item['id']?.toString() ?? product['id']?.toString() ?? '',
+            'id': product['id']?.toString() ?? '',
             'productId': product['id']?.toString() ?? '',
             'title': product['title'] ?? 'Item',
             'price': '₹${(product['price'] ?? 0).toString()}',
@@ -45,7 +45,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 : 'Saved recently',
             'accent': AppColors.appGreen,
             'imageUrl': images.isNotEmpty
-                ? (images.first is String ? images.first : images.first['url'] ?? '')
+                ? (images.first['thumbnailUrl'] ?? images.first['originalUrl'] ?? '').toString()
                 : '',
           };
         }).toList();
@@ -176,7 +176,15 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             color: accent.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(Icons.shopping_bag_rounded, size: 36, color: accent),
+                          clipBehavior: Clip.antiAlias,
+                          child: (item['imageUrl'] ?? '').toString().isEmpty
+                              ? Icon(Icons.shopping_bag_rounded, size: 36, color: accent)
+                              : Image.network(
+                                  item['imageUrl'].toString(),
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      Icon(Icons.shopping_bag_rounded, size: 36, color: accent),
+                                ),
                         ),
                         const SizedBox(width: 12),
 

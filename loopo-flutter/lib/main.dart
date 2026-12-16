@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:loopo/screens/home_screen.dart';
 import 'package:loopo/screens/welcome_screen.dart';
 import 'package:loopo/services/location_service.dart';
 import 'package:loopo/services/auth_session.dart';
@@ -133,7 +134,7 @@ class MyApp extends StatelessWidget {
 
       scrollBehavior: const NoGlowScrollBehavior(),
 
-      home: const WelcomeScreen(),
+      home: AuthSession.isLoggedIn ? const HomeScreen() : const WelcomeScreen(),
     );
   }
 }

@@ -33,7 +33,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   String? _error;
 
   bool _isFavorite = false;
-  String? _favoriteId;
   bool _isTogglingFavorite = false;
   bool _isStartingChat = false;
 
@@ -83,14 +82,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       }
 
       bool isFav = false;
-      String? favId;
       if (AuthSession.isLoggedIn) {
         try {
           final favorites = await _favoritesService.getFavorites();
           for (final f in favorites) {
             if (f is Map && f['productId']?.toString() == _productId) {
               isFav = true;
-              favId = f['id']?.toString();
               break;
             }
           }
@@ -104,7 +101,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         _product = product;
         _sellerProfile = sellerProfile;
         _isFavorite = isFav;
-        _favoriteId = favId;
         _isLoading = false;
       });
     } catch (_) {
@@ -134,41 +130,25 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     if (_isTogglingFavorite) return;
 
     setState(() => _isTogglingFavorite = true);
-    if (_isFavorite && _favoriteId != null) {
-      final removedId = _favoriteId!;
-      final ok = await _favoritesService.removeFavorite(removedId);
-      if (!mounted) return;
-      setState(() {
-        _isTogglingFavorite = false;
-        if (ok) {
-          _isFavorite = false;
-          _favoriteId = null;
-        }
-      });
-      if (!ok) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not remove from favorites. Please try again.'),
+    final wasFavorite = _isFavorite;
+    final ok = wasFavorite
+        ? await _favoritesService.removeFavorite(_productId)
+        : await _favoritesService.addFavorite(_productId);
+    if (!mounted) return;
+    setState(() {
+      _isTogglingFavorite = false;
+      if (ok) _isFavorite = !wasFavorite;
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasFavorite
+                ? 'Could not remove from favorites. Please try again.'
+                : 'Could not save to favorites. Please try again.',
           ),
-        );
-      }
-    } else {
-      final created = await _favoritesService.addFavorite(_productId);
-      if (!mounted) return;
-      setState(() {
-        _isTogglingFavorite = false;
-        if (created != null) {
-          _isFavorite = true;
-          _favoriteId = created['id']?.toString();
-        }
-      });
-      if (created == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save to favorites. Please try again.'),
-          ),
-        );
-      }
+        ),
+      );
     }
   }
 
@@ -182,7 +162,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     setState(() => _isStartingChat = true);
     final conversation = await _chatService.startConversation(
       productId: _productId,
-      initialMessage: 'Hi, I\'m interested in this listing.',
     );
     if (!mounted) return;
     setState(() => _isStartingChat = false);

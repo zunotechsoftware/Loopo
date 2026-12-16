@@ -41,8 +41,11 @@ class _SellFlowScreenState extends State<SellFlowScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Back on the success screen must leave the flow, not return to Publish
+    // (which would create the listing a second time).
+    final isDone = _ctrl.currentStep == SellFlowController.totalSteps;
     return PopScope(
-      canPop: _ctrl.currentStep == 0,
+      canPop: _ctrl.currentStep == 0 || isDone,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _ctrl.currentStep > 0) {
           _ctrl.goToPrev();

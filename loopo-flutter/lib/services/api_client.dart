@@ -4,6 +4,19 @@ import 'package:http_parser/http_parser.dart';
 import '../config/api_config.dart';
 import 'auth_session.dart';
 
+/// The backend answers errors as {message, errors: [...]}. For validation
+/// failures `message` is only "Validation failed" - the reason is in `errors`.
+String apiError(dynamic body, String fallback) {
+  if (body is Map) {
+    final errors = body['errors'];
+    if (errors is List && errors.isNotEmpty) return errors.join('\n');
+    final message = body['message'];
+    if (message is List && message.isNotEmpty) return message.join('\n');
+    if (message != null) return message.toString();
+  }
+  return fallback;
+}
+
 /// Shared HTTP wrapper - every authenticated service should call through
 /// this instead of `package:http` directly. Centralizes two things that
 /// were previously either duplicated ad hoc in every service (attaching

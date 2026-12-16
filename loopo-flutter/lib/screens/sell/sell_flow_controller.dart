@@ -49,11 +49,12 @@ class SellFlowController extends ChangeNotifier {
   int _currentStep = 0;
   int get currentStep => _currentStep;
 
-  /// Total navigable steps (excluding the success screen).
+  /// Total navigable steps (excluding the success screen, which is page
+  /// index [totalSteps]).
   static const int totalSteps = 8;
 
   void goToNext() {
-    if (_currentStep < totalSteps - 1) {
+    if (_currentStep < totalSteps) {
       _currentStep++;
       pageController.nextPage(
         duration: const Duration(milliseconds: 350),
